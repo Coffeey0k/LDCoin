@@ -99,11 +99,11 @@ def buy_egg(egg_key: str, user: User = Depends(active_user), db: Session = Depen
 @router.get("/games")
 def games(user: User = Depends(active_user)):
     return [
-        {"key":"slot","name":"🎰 Слот","description":"Запусти барабаны и получи небольшую награду."},
-        {"key":"dice","name":"🎲 Кубик","description":"Брось кубик; результат определяет размер награды."},
-        {"key":"coin","name":"🪙 Монетка","description":"Угадай сторону монеты."},
-        {"key":"darts","name":"🎯 Дартс","description":"Попробуй попасть ближе к центру."},
-        {"key":"guess","name":"🃏 Угадай число","description":"Угадай число от 1 до 6."}
+        {"key":"slot","name":"🎰 Слот","description":"Три одинаковых символа — 60 LDCoin, два совпадения — 25, иначе — 10."},
+        {"key":"dice","name":"🎲 Кубик","description":"Бросок от 1 до 6: награда равна 10 + 5 за выпавшее значение (15–40 LDCoin)."},
+        {"key":"coin","name":"🪙 Монетка","description":"Выбери орла или решку. Верный ответ приносит 40 LDCoin."},
+        {"key":"darts","name":"🎯 Дартс","description":"Случайный результат от 1 до 10 приносит от 5 до 50 LDCoin."},
+        {"key":"guess","name":"🃏 Угадай число","description":"Угадай число от 1 до 6. Верный ответ приносит 100 LDCoin."}
     ]
 
 @router.post("/games/play")
