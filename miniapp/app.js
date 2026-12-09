@@ -66,6 +66,16 @@ async function home() {
     '<article class="stat-card" style="margin-top:14px"><strong>Статистика игр</strong><div class="leader-row"><span>Сыграно игр</span><b>'+Number(p.games_played||0).toLocaleString("ru-RU")+'</b></div><div class="leader-row"><span>Покупки</span><b>'+Number(p.items.length).toLocaleString("ru-RU")+'</b></div></article>'+
     '<div class="section-head"><h2>🏆 Топ игроков</h2></div><article class="stat-card leaderboard">'+board.top.map(x=>'<div class="leader-row"><span>'+esc(x.medal)+'</span><strong>'+(x.username?'@'+esc(x.username):esc(x.name))+'</strong><b>'+Number(x.balance).toLocaleString("ru-RU")+' 🪙</b></div>').join("")+'</article>';
   $("avatar").textContent=(m.name||"L").slice(0,1).toUpperCase();
+  if (m.is_admin) {
+    ["navigation","mobile-navigation"].forEach(id=>{
+      const nav=$(id);
+      if(nav&&!nav.querySelector('[data-section="admin"]')){
+        const item=document.createElement("button");
+        item.className="nav";item.dataset.section="admin";item.textContent="⚙";
+        const label=document.createElement("span");label.textContent="Админ";item.append(label);nav.append(item);
+      }
+    });
+  }
 }
 
 async function renderSection(section) {
