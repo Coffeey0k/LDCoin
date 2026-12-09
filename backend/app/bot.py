@@ -112,14 +112,18 @@ def back_keyboard(keyboard=None, user_id: int | None = None):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def game_menu():
-    return InlineKeyboardMarkup(inline_keyboard=[
+def game_menu(user_id: int | None = None):
+    rows = [
         [InlineKeyboardButton(text="🎰 Слот", callback_data="game:slot"),
          InlineKeyboardButton(text="🎲 Кубик", callback_data="game:dice")],
         [InlineKeyboardButton(text="🪙 Монетка", callback_data="game:coin"),
          InlineKeyboardButton(text="🎯 Дартс", callback_data="game:darts")],
         [InlineKeyboardButton(text="🃏 Угадай число", callback_data="game:guess")],
-    ])
+        [InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")],
+    ]
+    if user_id is not None and is_admin_id(user_id):
+        rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", callback_data="admin:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def egg_menu():
@@ -215,7 +219,7 @@ async def work(message: Message):
             )
         except ValueError as exc:
             db.rollback()
-            await message.answer(seasonal_message("Смена пока недоступна", str(exc)), reply_markup=menu())
+            await message.answer(seasonal_message("Смена пока недоступна", str(exc)), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(Command("profile"), F.chat.type == "private")
@@ -239,7 +243,7 @@ async def profile(message: Message):
         ).replace(",", " ")
         await message.answer(
             seasonal_message(f"👤 {user.profile.display_name or user.first_name}", body),
-            reply_markup=menu(),
+            reply_markup=menu(message.from_user.id if message.from_user else None),
         )
 
 
@@ -276,7 +280,7 @@ async def menu_callback(callback: CallbackQuery):
                 title = f"👤 {user.profile.display_name or user.first_name}"
             else:
                 return
-            await callback.message.answer(seasonal_message(title, body), reply_markup=menu())
+            await callback.message.answer(seasonal_message(title, body), reply_markup=menu(callback.from_user.id))
         except ValueError as exc:
             db.rollback()
             title = "Действие пока недоступно"
@@ -338,7 +342,7 @@ async def native_game(callback: CallbackQuery):
         since=utcnow()-timedelta(hours=1)
         recent=db.scalar(select(func.count(UsageEvent.id)).where(UsageEvent.user_id==user.id,UsageEvent.event_type=="game_"+game,UsageEvent.created_at>=since)) or 0
         if recent:
-            await callback.message.answer("Эта игра снова станет доступна через час.",reply_markup=back_keyboard(game_menu(), message.from_user.id if message.from_user else None))
+            await callback.message.answer("Эта игра снова станет доступна через час.",reply_markup=back_keyboard(game_menu(callback.from_user.id), callback.from_user.id))
             return
         if game in {"coin","guess"}:
             if game=="coin":
@@ -364,7 +368,7 @@ async def native_game(callback: CallbackQuery):
         credit(db,user,reward,"Награда за игру: "+game,"game_reward")
         log_event(db,user.id,"game_"+game,"telegram")
         db.commit()
-        await callback.message.answer(seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu())
+        await callback.message.answer(seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu(callback.from_user.id))
 
 
 @dp.callback_query(F.data.startswith("gamechoice:"))
@@ -390,7 +394,7 @@ async def native_game_choice(callback: CallbackQuery):
         if reward: credit(db,user,reward,"Награда за игру: "+game,"game_reward")
         log_event(db,user.id,"game_"+game,"telegram")
         db.commit()
-        await callback.message.answer(seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu())
+        await callback.message.answer(seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu(message.from_user.id if message.from_user else None))
 
 
 @dp.callback_query(F.data.startswith("egg:"))
@@ -752,7 +756,7 @@ async def log_dispatcher_error(event: ErrorEvent):
         try:
             await message.answer(
                 seasonal_message("Произошла ошибка", "Попробуй ещё раз чуть позже."),
-                reply_markup=menu(),
+                reply_markup=menu(callback.from_user.id),
             )
         except Exception:
             logger.exception("Could not send an error notice to the Telegram user")
