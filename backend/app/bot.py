@@ -15,7 +15,9 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
+    MenuButtonWebApp,
     ReplyKeyboardRemove,
+    WebAppInfo,
 )
 
 from .config import settings
@@ -71,16 +73,27 @@ def seasonal_message(title: str, body: str, month: int | None = None) -> str:
     )
 
 
+MINI_APP_BUILD = "ldc-20261210-release-2"
+
+
 def public_base_url() -> str:
-    """Prefer the configured HTTPS domain; otherwise use Render's service URL."""
+    """Resolve this Render service's URL, unless a custom domain is configured."""
     configured = settings.webapp_url.rstrip("/")
+    render_url = (os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
+
+    # A stale *.onrender.com WEBAPP_URL can keep Telegram opening an older service.
+    # Render's own URL always points to the service currently running this code.
+    if render_url.startswith("https://") and (
+        not configured.startswith("https://") or configured.endswith(".onrender.com")
+    ):
+        return render_url
     if configured.startswith("https://"):
         return configured
-    return (os.getenv("RENDER_EXTERNAL_URL") or configured or "http://localhost:8000").rstrip("/")
+    return render_url or configured or "http://localhost:8000"
 
 
 def public_app_url() -> str:
-    return public_base_url() + "/app"
+    return f"{public_base_url()}/app/?v={MINI_APP_BUILD}"
 
 
 def webhook_secret() -> str:
@@ -859,6 +872,15 @@ async def configure_webhook(bot: Bot):
         allowed_updates=dp.resolve_used_update_types(),
         drop_pending_updates=False,
     )
+    # Keep Telegram's global menu button pointed at this deployment's current Mini App.
+    await bot.set_chat_menu_button(
+        menu_button=MenuButtonWebApp(
+            text="Открыть LDCoin",
+            web_app=WebAppInfo(url=public_app_url()),
+        )
+    )
+    logger.info("Telegram Mini App menu button configured: %s", public_app_url())
+
     info = await bot.get_webhook_info()
     logger.info("Telegram bot authorized: @%s (id=%s)", identity.username, identity.id)
     logger.info("Telegram webhook active: %s; pending updates: %s", info.url, info.pending_update_count)
