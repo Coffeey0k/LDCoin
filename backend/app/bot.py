@@ -97,7 +97,10 @@ def menu():
          InlineKeyboardButton(text="💸 Переводы", callback_data="nav:transfers")],
         [InlineKeyboardButton(text="👤 Профиль", callback_data="nav:profile"),
          InlineKeyboardButton(text="💼 Работа", callback_data="nav:jobs")],
-    ])
+    ]
+    if user_id is not None and is_admin_id(user_id):
+        rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", callback_data="admin:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def game_menu():
@@ -144,7 +147,7 @@ async def start(message: Message):
                 "Выбирай действие на кнопках под этим сообщением.\n"
                 "Баланс и покупки синхронизируются с Mini App через общую базу.",
             ),
-            reply_markup=menu(),
+            reply_markup=menu(message.from_user.id if message.from_user else None),
         )
 
 
@@ -173,7 +176,7 @@ async def bank(message: Message):
             amount = claim_bank(db, user)
             db.commit()
             body = f"Начислено: {amount} LD Coin.\nБаланс: {user.wallet.balance:,} LD".replace(",", " ")
-            await message.answer(seasonal_message("🏦 Банк", body), reply_markup=menu())
+            await message.answer(seasonal_message("🏦 Банк", body), reply_markup=menu(user.telegram_id))
         except ValueError as exc:
             db.rollback()
             await message.answer(seasonal_message("Банк пока недоступен", str(exc)), reply_markup=menu())
@@ -290,12 +293,12 @@ async def native_navigation(callback: CallbackQuery):
             lines=[f"{['🥇','🥈','🥉'][i] if i<3 else str(i+1)+'.'} {('@'+u.username) if u.username else u.first_name} — {balance:,} 🪙".replace(","," ") for i,(u,balance) in enumerate(rows)]
             await callback.message.answer(seasonal_message("🏝 Paradise Reef",f"Баланс: {user.wallet.balance:,} LDCoin\n\n🏆 Топ игроков\n"+("\n".join(lines) or "Пока нет игроков.")),reply_markup=menu())
         elif section=="games":
-            await callback.message.answer(seasonal_message("🎮 Игры","Выбери игру. У каждой игры отдельное ограничение на повторный запуск — один час."),reply_markup=game_menu())
+            await callback.message.answer(seasonal_message("🎮 Игры","Выбери игру. У каждой игры отдельное ограничение на повторный запуск — один час."),reply_markup=back_keyboard(game_menu(), user.telegram_id))
         elif section=="catalog":
             items=db.scalars(select(ShopItem).where(ShopItem.active.is_(True)).order_by(ShopItem.price.asc())).all()
             rows=[[InlineKeyboardButton(text=f"{item.name} · {item.price:,} 🪙".replace(","," "),callback_data="shop:"+item.item_key)] for item in items]
             rows += egg_menu().inline_keyboard
-            await callback.message.answer(seasonal_message("📦 Каталог LDCoin","Сначала обычные товары, ниже — яйца. Содержимое Проклятого яйца скрыто до покупки."),reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+            await callback.message.answer(seasonal_message("📦 Каталог LDCoin","Сначала обычные товары, ниже — яйца. Содержимое Проклятого яйца скрыто до покупки."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
         elif section=="transfers":
             await callback.message.answer("💸 Переводы\nФормат: /transfer TELEGRAM_ID СУММА\nЛимит одного перевода — 200 000 LDCoin.",reply_markup=menu())
         elif section=="profile":
@@ -305,7 +308,7 @@ async def native_navigation(callback: CallbackQuery):
             pets=db.scalars(select(Pet).where(Pet.user_id==user.id)).all()
             body=f"@{user.username or user.first_name}\n🪙 Баланс: {user.wallet.balance:,} LDCoin\n🏆 Место в топе: #{rank}\n🎮 Игр сыграно: {games}\n🐾 Питомцев: {len(pets)}\n🎁 Покупки: "+(", ".join(f"{x.name} ×{x.quantity}" for x in items) or "пока нет")
             pet_rows=[[InlineKeyboardButton(text=("⏸ " if pet.active else "▶️ ")+pet.name,callback_data="pet:"+pet.id)] for pet in pets]
-            keyboard=InlineKeyboardMarkup(inline_keyboard=pet_rows+menu().inline_keyboard)
+            keyboard=back_keyboard(InlineKeyboardMarkup(inline_keyboard=pet_rows), user.telegram_id)
             await callback.message.answer(seasonal_message("👤 Профиль",body.replace(","," ")),reply_markup=keyboard)
         elif section=="jobs":
             state=db.get(WorkState,user.id)
@@ -538,7 +541,7 @@ async def admin_panel(message: Message):
     if not message.from_user or not is_admin_id(message.from_user.id):
         await message.answer("Эта панель доступна только владельцу и администраторам.")
         return
-    await message.answer(seasonal_message("⚙ Админ-панель", "Команды:\n/give ID сумма — выдать монеты\n/take ID сумма — снять монеты\n/setbalance ID сумма — установить баланс\n/user ID — посмотреть пользователя\n/ban ID и /unban ID — блокировка\n/stats — статистика"), reply_markup=menu())
+    await message.answer(seasonal_message("⚙ Админ-панель", "Выбери нужный инструмент в панели управления."), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⚙️ Открыть админ-панель", callback_data="admin:home")],[InlineKeyboardButton(text="⬅️ Главное меню", callback_data="nav:home")]]))
 
 
 @dp.message(Command("give"), F.chat.type == "private")
