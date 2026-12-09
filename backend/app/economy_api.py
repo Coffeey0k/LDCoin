@@ -32,6 +32,7 @@ def admin(user: User):
 class GameBody(BaseModel):
     game: str
     guess: int | None = Field(default=None, ge=1, le=6)
+    choice: str | None = Field(default=None, pattern="^(heads|tails)$")
 
 class AdminBalanceBody(BaseModel):
     telegram_id: int
@@ -117,6 +118,8 @@ def play_game(body: GameBody, user: User = Depends(active_user), db: Session = D
         raise HTTPException(429,"Эта игра снова станет доступна через час.")
     if body.game == "guess" and body.guess is None:
         raise HTTPException(400,"Для этой игры укажи число от 1 до 6.")
+    if body.game == "coin" and body.choice is None:
+        raise HTTPException(400,"Выбери сторону монеты: heads или tails.")
     roll = random.randint(1,6)
     if body.game == "slot":
         icons = ["🍒","🍋","🍇","⭐"]
@@ -126,8 +129,9 @@ def play_game(body: GameBody, user: User = Depends(active_user), db: Session = D
         result = f"Выпало: {roll}"
         reward = 10 + roll * 5
     elif body.game == "coin":
-        result = random.choice(["Орёл","Решка"])
-        reward = 20
+        result = random.choice(["heads","tails"])
+        reward = 40 if body.choice == result else 0
+        result = ("Орёл" if result == "heads" else "Решка") + (" — угадал!" if reward else " — не угадал.")
     elif body.game == "darts":
         score = random.randint(1,10)
         result = f"Попадание: {score}/10"
