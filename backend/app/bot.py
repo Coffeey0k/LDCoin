@@ -559,22 +559,33 @@ async def admin_action_callback(callback: CallbackQuery):
     ])
     await callback.message.answer(seasonal_message("⚙️ Управление", instructions.get(action, "Выбери действие в админ-панели.")), reply_markup=back_keyboard(keyboard, callback.from_user.id))
 
-@dp.message(Command("transfer"), F.chat.type == "private")
+@dp.message(Command("transfer"))
 async def transfer_command(message: Message):
     parts = (message.text or "").split()
-    if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
-        await message.answer("Формат: /transfer TELEGRAM_ID СУММА")
+    recipient_id = None
+    recipient_ref = None
+    if message.reply_to_message and message.reply_to_message.from_user and len(parts) == 2 and parts[1].isdigit():
+        recipient_id = message.reply_to_message.from_user.id
+        amount = int(parts[1])
+    elif len(parts) == 3 and parts[2].isdigit():
+        recipient_ref = parts[1].lstrip("@")
+        amount = int(parts[2])
+        if recipient_ref.isdigit():
+            recipient_id = int(recipient_ref)
+    else:
+        await message.answer("Формат: /transfer TELEGRAM_ID СУММА или ответь на сообщение пользователя командой /transfer СУММА.")
         return
     with SessionLocal() as db:
         sender = load_user(message, db)
-        recipient = db.scalar(select(User).where(User.telegram_id == int(parts[1])))
+        recipient = db.scalar(select(User).where(User.telegram_id == recipient_id)) if recipient_id else db.scalar(select(User).where(func.lower(User.username) == recipient_ref.lower()))
         if recipient is None:
-            await message.answer("Получатель ещё не зарегистрирован в LDCoin.")
+            await message.answer("Получатель ещё не зарегистрирован в LDCoin. Пусть он отправит /start боту.")
             return
         try:
-            transfer(db, sender, recipient, int(parts[2]))
+            transfer(db, sender, recipient, amount)
             db.commit()
-            await message.answer(seasonal_message("💸 Перевод выполнен", f"Отправлено: {int(parts[2]):,} LDCoin.\nТекущий баланс: {sender.wallet.balance:,} LDCoin.".replace(",", " ")), reply_markup=menu(message.from_user.id if message.from_user else None))
+            body = f"Отправлено: {amount:,} LDCoin.\\nТекущий баланс: {sender.wallet.balance:,} LDCoin.".replace(",", " ")
+            await message.answer(seasonal_message("💸 Перевод выполнен", body), reply_markup=menu(message.from_user.id if message.from_user else None))
         except ValueError as exc:
             db.rollback()
             await message.answer(seasonal_message("Перевод не выполнен", str(exc)), reply_markup=menu(message.from_user.id if message.from_user else None))
