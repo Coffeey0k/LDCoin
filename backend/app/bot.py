@@ -199,13 +199,13 @@ async def profile(message: Message):
         games = db.scalar(select(func.count(UsageEvent.id)).where(
             UsageEvent.user_id == user.id, UsageEvent.event_type.like("game_%"))) or 0
         items = db.scalars(select(InventoryItem).where(InventoryItem.user_id == user.id)).all()
-        owned = "\\n".join(f"• {item.name} ×{item.quantity}" for item in items) or "Пока нет покупок."
+        owned = "\n".join(f"• {item.name} ×{item.quantity}" for item in items) or "Пока нет покупок."
         body = (
-            f"Username: @{user.username or 'не указан'}\\n"
-            f"Баланс: {user.wallet.balance:,} LDCoin\\n"
-            f"Место в топе: #{rank}\\n"
-            f"Сыграно игр: {games}\\n"
-            f"Покупки:\\n{owned}"
+            f"Username: @{user.username or 'не указан'}\n"
+            f"Баланс: {user.wallet.balance:,} LDCoin\n"
+            f"Место в топе: #{rank}\n"
+            f"Сыграно игр: {games}\n"
+            f"Покупки:\n{owned}"
         ).replace(",", " ")
         await message.answer(
             seasonal_message(f"👤 {user.profile.display_name or user.first_name}", body),
