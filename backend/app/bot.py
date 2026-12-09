@@ -20,7 +20,7 @@ from aiogram.types import (
 
 from .config import settings
 from .db import SessionLocal
-from .services import claim_bank, claim_work, get_or_create_user, get_stats, is_admin_id
+from .services import claim_bank, claim_work, get_or_create_user, get_stats, is_admin_id, transfer
 
 logger = logging.getLogger(__name__)
 dp = Dispatcher()
@@ -252,6 +252,28 @@ async def menu_callback(callback: CallbackQuery):
             title = "Действие пока недоступно"
             await callback.message.answer(seasonal_message(title, str(exc)), reply_markup=menu())
 
+
+
+
+@dp.message(Command("transfer"), F.chat.type == "private")
+async def transfer_command(message: Message):
+    parts = (message.text or "").split()
+    if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+        await message.answer("Формат: /transfer TELEGRAM_ID СУММА")
+        return
+    with SessionLocal() as db:
+        sender = load_user(message, db)
+        recipient = db.scalar(select(User).where(User.telegram_id == int(parts[1])))
+        if recipient is None:
+            await message.answer("Получатель ещё не зарегистрирован в LDCoin.")
+            return
+        try:
+            transfer(db, sender, recipient, int(parts[2]))
+            db.commit()
+            await message.answer(seasonal_message("💸 Перевод выполнен", f"Отправлено: {int(parts[2]):,} LDCoin.\\nТекущий баланс: {sender.wallet.balance:,} LDCoin.".replace(",", " ")), reply_markup=menu())
+        except ValueError as exc:
+            db.rollback()
+            await message.answer(seasonal_message("Перевод не выполнен", str(exc)), reply_markup=menu())
 
 
 @dp.message(Command("top"), F.chat.type == "private")
