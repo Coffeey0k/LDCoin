@@ -5,10 +5,7 @@ from datetime import datetime
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramUnauthorizedError
-from aiogram.filters import Command, CommandStart
-from sqlalchemy import select
-from .models import User, Wallet
-
+from aiogram.filters import Command, CommandStart\nfrom sqlalchemy import select\nfrom .models import User, Wallet
 from aiogram.types import (
     CallbackQuery,
     ErrorEvent,
@@ -90,7 +87,7 @@ def webhook_secret() -> str:
 
 
 def menu():
-    """Five primary economy sections open the same shared Mini App."""
+    """Five primary economy sections open the shared Mini App."""
     base = public_app_url()
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -101,3 +98,242 @@ def menu():
             [InlineKeyboardButton(text="👤 Профиль", web_app=WebAppInfo(url=base + "?section=profile"))],
         ]
     )
+
+
+def load_user(message: Message, db):
+    if not message.from_user:
+        raise ValueError("Не удалось определить Telegram-пользователя")
+    return get_or_create_user(db, message.from_user.model_dump(exclude_none=True))
+
+
+def load_callback_user(callback: CallbackQuery, db):
+    return get_or_create_user(db, callback.from_user.model_dump(exclude_none=True))
+
+
+@dp.message(CommandStart(), F.chat.type == "private")
+async def start(message: Message):
+    with SessionLocal() as db:
+        user = load_user(message, db)
+        db.commit()
+        name = user.first_name or "пользователь"
+        # Remove the persistent keyboard left by older bot versions.
+        await message.answer("Меню обновлено.", reply_markup=ReplyKeyboardRemove())
+        await message.answer(
+            seasonal_message(
+                f"Добро пожаловать в LDCoin 2.0, {name}!",
+                "Выбирай действие на кнопках под этим сообщением.\n"
+                "Полный интерфейс экономики откроется в Mini App.",
+            ),
+            reply_markup=menu(),
+        )
+
+
+@dp.message(Command("help"), F.chat.type == "private")
+async def help_command(message: Message):
+    await message.answer(
+        seasonal_message(
+            "Команды LDCoin",
+            "/start — открыть меню\n"
+            "/bank — получить награду банка (раз в 3 часа)\n"
+            "/balance — проверить баланс\n"
+            "/work — получить зарплату\n"
+            "/profile — посмотреть профиль\n"
+            "Также можно использовать кнопки под сообщением.",
+        ),
+        reply_markup=menu(),
+    )
+
+
+@dp.message(Command("bank"), F.chat.type == "private")
+@dp.message(F.text.casefold() == "банк", F.chat.type == "private")
+async def bank(message: Message):
+    with SessionLocal() as db:
+        user = load_user(message, db)
+        try:
+            amount = claim_bank(db, user)
+            db.commit()
+            body = f"Начислено: {amount} LD Coin.\nБаланс: {user.wallet.balance:,} LD".replace(",", " ")
+            await message.answer(seasonal_message("🏦 Банк", body), reply_markup=menu())
+        except ValueError as exc:
+            db.rollback()
+            await message.answer(seasonal_message("Банк пока недоступен", str(exc)), reply_markup=menu())
+
+
+@dp.message(Command("balance"), F.chat.type == "private")
+@dp.message(F.text.casefold() == "баланс", F.chat.type == "private")
+async def balance(message: Message):
+    with SessionLocal() as db:
+        user = load_user(message, db)
+        db.commit()
+        body = f"Твой баланс: {user.wallet.balance:,} LD Coin".replace(",", " ")
+        await message.answer(seasonal_message("💜 Кошелёк", body), reply_markup=menu())
+
+
+@dp.message(Command("work"), F.chat.type == "private")
+@dp.message(F.text.casefold() == "работать", F.chat.type == "private")
+async def work(message: Message):
+    with SessionLocal() as db:
+        user = load_user(message, db)
+        try:
+            amount = claim_work(db, user)
+            db.commit()
+            await message.answer(
+                seasonal_message("💼 Рабочая смена завершена", f"Получено: {amount:,} LD Coin".replace(",", " ")),
+                reply_markup=menu(),
+            )
+        except ValueError as exc:
+            db.rollback()
+            await message.answer(seasonal_message("Смена пока недоступна", str(exc)), reply_markup=menu())
+
+
+@dp.message(Command("profile"), F.chat.type == "private")
+@dp.message(F.text.casefold() == "профиль", F.chat.type == "private")
+async def profile(message: Message):
+    with SessionLocal() as db:
+        user = load_user(message, db)
+        db.commit()
+        body = (
+            f"Уровень: {user.profile.level}\n"
+            f"Баланс: {user.wallet.balance:,} LD".replace(",", " ")
+        )
+        await message.answer(
+            seasonal_message(f"👤 {user.profile.display_name or user.first_name}", body),
+            reply_markup=menu(),
+        )
+
+
+@dp.callback_query(F.data.startswith("menu:"))
+async def menu_callback(callback: CallbackQuery):
+    action = (callback.data or "").partition(":")[2]
+    await callback.answer()
+    if not callback.message:
+        return
+
+    with SessionLocal() as db:
+        user = load_callback_user(callback, db)
+        try:
+            if action == "bank":
+                amount = claim_bank(db, user)
+                db.commit()
+                body = f"Начислено: {amount} LD Coin.\nБаланс: {user.wallet.balance:,} LD".replace(",", " ")
+                title = "🏦 Банк"
+            elif action == "balance":
+                db.commit()
+                body = f"Твой баланс: {user.wallet.balance:,} LD Coin".replace(",", " ")
+                title = "💜 Кошелёк"
+            elif action == "work":
+                amount = claim_work(db, user)
+                db.commit()
+                body = f"Получено: {amount:,} LD Coin".replace(",", " ")
+                title = "💼 Рабочая смена завершена"
+            elif action == "profile":
+                db.commit()
+                body = (
+                    f"Уровень: {user.profile.level}\n"
+                    f"Баланс: {user.wallet.balance:,} LD".replace(",", " ")
+                )
+                title = f"👤 {user.profile.display_name or user.first_name}"
+            else:
+                return
+            await callback.message.answer(seasonal_message(title, body), reply_markup=menu())
+        except ValueError as exc:
+            db.rollback()
+            title = "Действие пока недоступно"
+            await callback.message.answer(seasonal_message(title, str(exc)), reply_markup=menu())
+
+
+
+@dp.message(Command("top"), F.chat.type == "private")
+@dp.message(F.text.casefold() == "топ", F.chat.type == "private")
+async def top_players(message: Message):
+    with SessionLocal() as db:
+        rows = db.execute(select(User, Wallet.balance).join(Wallet, Wallet.user_id == User.id)
+            .where(User.status == "active").order_by(Wallet.balance.desc(), User.created_at.asc()).limit(10)).all()
+        medals = ["🥇", "🥈", "🥉"]
+        lines = []
+        for index, (member, balance_value) in enumerate(rows, 1):
+            label = "@" + member.username if member.username else (member.first_name or "Игрок")
+            place = medals[index-1] if index <= 3 else str(index) + "."
+            lines.append(f"{place} {label} — {balance_value:,} 🪙".replace(",", " "))
+        await message.answer(seasonal_message("🏆 Топ игроков", "\\n".join(lines) or "Пока нет игроков."), reply_markup=menu())
+
+
+@dp.message(Command("games"), F.chat.type == "private")
+@dp.message(F.text.casefold() == "игры", F.chat.type == "private")
+async def games_command(message: Message):
+    await message.answer(seasonal_message("🎮 Игры LDCoin", "Открой Mini App, чтобы сыграть в слот, кубик, монетку, дартс или угадай число. Игры дают небольшие награды без ставок и потери монет."), reply_markup=menu())
+
+
+@dp.message(Command("catalog"), F.chat.type == "private")
+@dp.message(F.text.casefold() == "каталог", F.chat.type == "private")
+async def catalog_command(message: Message):
+    await message.answer(seasonal_message("📦 Каталог LDCoin", "Яйца, питомцы и товары доступны в разделе «Каталог» Mini App."), reply_markup=menu())
+
+
+@dp.message(Command("stats"), F.chat.type == "private")
+async def stats(message: Message):
+    if not message.from_user or message.from_user.id != settings.owner_id:
+        return
+    with SessionLocal() as db:
+        data = get_stats(db)
+        body = (
+            f"Всего пользователей: {data['total_users']}\n"
+            f"Активных за сутки: {data['active_today']}\n"
+            f"Действий за сутки: {data['events_today']}\n"
+            f"Панель: {public_base_url()}/"
+        )
+        await message.answer(seasonal_message("📊 LDCoin — статистика", body), reply_markup=menu())
+
+
+@dp.message(F.chat.type == "private")
+async def unknown_message(message: Message):
+    if message.text and message.text.startswith("/"):
+        body = "Неизвестная команда. Напиши /help, чтобы увидеть список команд."
+    elif message.text:
+        body = "Пока не распознал сообщение. Используй кнопки под сообщением или /help."
+    else:
+        return
+    await message.answer(seasonal_message("Неизвестное действие", body), reply_markup=menu())
+
+
+@dp.errors()
+async def log_dispatcher_error(event: ErrorEvent):
+    logger.error(
+        "Unhandled aiogram update error",
+        exc_info=(type(event.exception), event.exception, event.exception.__traceback__),
+    )
+    message = event.update.message if event.update else None
+    if message and message.chat.type == "private":
+        try:
+            await message.answer(
+                seasonal_message("Произошла ошибка", "Попробуй ещё раз чуть позже."),
+                reply_markup=menu(),
+            )
+        except Exception:
+            logger.exception("Could not send an error notice to the Telegram user")
+    return True
+
+
+async def configure_webhook(bot: Bot):
+    if not settings.bot_token:
+        raise RuntimeError("BOT_TOKEN не задан в Render Environment")
+    base_url = public_base_url()
+    if not base_url.startswith("https://"):
+        raise RuntimeError("Укажи HTTPS в WEBAPP_URL или используй публичный RENDER_EXTERNAL_URL")
+    try:
+        identity = await bot.get_me()
+    except TelegramUnauthorizedError as exc:
+        raise RuntimeError("Telegram отклонил BOT_TOKEN. Проверь токен в Render Environment.") from exc
+
+    webhook_url = base_url + "/telegram/webhook"
+    await bot.set_webhook(
+        url=webhook_url,
+        secret_token=webhook_secret(),
+        allowed_updates=dp.resolve_used_update_types(),
+        drop_pending_updates=False,
+    )
+    info = await bot.get_webhook_info()
+    logger.info("Telegram bot authorized: @%s (id=%s)", identity.username, identity.id)
+    logger.info("Telegram webhook active: %s; pending updates: %s", info.url, info.pending_update_count)
+    if info.last_error_message:
+        logger.warning("Telegram reports last webhook error: %s", info.last_error_message)
