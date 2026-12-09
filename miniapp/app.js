@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 let me = null;
 let activeSection = "home";
 const titles = {
-  home:"Paradise Reef", games:"Игры", catalog:"Магазин", transfers:"Переводы", profile:"Профиль", pets:"Питомцы", jobs:"Работа", settings:"Ещё", admin:"Админ-панель"
+  home:"Lavender Dream", games:"Игры", catalog:"Магазин", transfers:"Переводы", profile:"Профиль", pets:"Питомцы", jobs:"Работа", settings:"Ещё", admin:"Админ-панель"
 };
 
 function esc(value) {
@@ -54,7 +54,7 @@ async function home() {
   me=m;
   const job=jobs.find(j=>j.key===m.job);
   $("content").innerHTML =
-    '<h2 class="section-head">Paradise Reef</h2>'+
+    '<h2 class="section-head">Lavender Dream</h2>'+
     '<div class="home-tiles">'+
       '<button class="home-tile" data-open-section="catalog"><span class="tile-icon">🛒</span>Магазин</button>'+
       '<button class="home-tile" data-open-section="transfers"><span class="tile-icon">💸</span>Переводы</button>'+
