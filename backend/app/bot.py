@@ -6,8 +6,8 @@ from datetime import datetime
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.filters import Command, CommandStart
-from sqlalchemy import select
-from .models import User, Wallet
+from sqlalchemy import select, func
+from .models import User, Wallet, InventoryItem, UsageEvent
 from aiogram.types import (
     CallbackQuery,
     ErrorEvent,
@@ -194,10 +194,19 @@ async def profile(message: Message):
     with SessionLocal() as db:
         user = load_user(message, db)
         db.commit()
+        rank = (db.scalar(select(func.count(User.id)).join(Wallet, Wallet.user_id == User.id)
+            .where(Wallet.balance > user.wallet.balance, User.status == "active")) or 0) + 1
+        games = db.scalar(select(func.count(UsageEvent.id)).where(
+            UsageEvent.user_id == user.id, UsageEvent.event_type.like("game_%"))) or 0
+        items = db.scalars(select(InventoryItem).where(InventoryItem.user_id == user.id)).all()
+        owned = "\\n".join(f"• {item.name} ×{item.quantity}" for item in items) or "Пока нет покупок."
         body = (
-            f"Уровень: {user.profile.level}\n"
-            f"Баланс: {user.wallet.balance:,} LD".replace(",", " ")
-        )
+            f"Username: @{user.username or 'не указан'}\\n"
+            f"Баланс: {user.wallet.balance:,} LDCoin\\n"
+            f"Место в топе: #{rank}\\n"
+            f"Сыграно игр: {games}\\n"
+            f"Покупки:\\n{owned}"
+        ).replace(",", " ")
         await message.answer(
             seasonal_message(f"👤 {user.profile.display_name or user.first_name}", body),
             reply_markup=menu(),
