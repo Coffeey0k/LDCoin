@@ -50,28 +50,22 @@ function setActive(section) {
 
 async function home() {
   loading();
-  const [m, jobs, board] = await Promise.all([api("/me"), api("/jobs"), api("/leaderboard")]);
-  me = m;
-  const jobOptions = jobs.map(j=>'<option value="'+esc(j.key)+'" '+(j.key===m.job?'selected':'')+'>'+esc(j.name)+' — '+Number(j.salary).toLocaleString("ru-RU")+' LD / '+esc(j.cooldown)+' ч</option>').join("");
+  const [m,jobs,board,p] = await Promise.all([api("/me"),api("/jobs"),api("/leaderboard"),api("/profile")]);
+  me=m;
+  const job=jobs.find(j=>j.key===m.job);
   $("content").innerHTML =
-    '<div class="welcome"><div><div class="eyebrow light">ТВОЁ ПРОСТРАНСТВО</div><h2 id="hello"></h2><p>Твоя игровая экономика — в одном месте.</p></div><div class="coin-art">Ł</div></div>'+
-    '<div class="stats-grid">'+
-      '<article class="stat-card balance"><span>Баланс</span><strong>'+Number(m.balance).toLocaleString("ru-RU")+'</strong><small>LD Coin</small></article>'+
-      '<article class="stat-card"><span>Уровень</span><strong>'+esc(m.level)+'</strong><small>'+Number(m.xp).toLocaleString("ru-RU")+' XP</small></article>'+
-      '<article class="stat-card"><span>Питомцы</span><strong>'+esc(m.pets)+'</strong><small>'+esc(m.active_pets)+' активных</small></article></div>'+
-    '<div class="section-head"><div><div class="eyebrow">ПРОФЕССИЯ</div><h2>Работа</h2></div></div>'+
-    '<div class="actions"><select id="job-select" class="action" '+(m.job?'disabled':'')+'>'+jobOptions+'</select>'+(m.job?'<button id="job-quit" class="action">Уволиться · уровень '+esc(m.job_level)+'</button>':'<button id="job-btn" class="action">Выбрать профессию</button>')+'</div>'+
-    '<div class="section-head" style="margin-top:26px"><div><div class="eyebrow">БЫСТРЫЕ ДЕЙСТВИЯ</div><h2>Твой следующий шаг</h2></div></div>'+
-    '<div class="actions"><button id="bank-btn" class="action primary">Получить награду банка <span>↗</span></button><button id="work-btn" class="action">Завершить смену <span>→</span></button></div>'+
-    '<div class="section-head" style="margin-top:28px"><h2>🏆 Топ игроков</h2></div>'+
-    '<article class="stat-card leaderboard">'+board.top.map(x=>'<div class="leader-row"><span>'+esc(x.medal)+'</span><strong>'+(x.username?'@'+esc(x.username):esc(x.name))+'</strong><b>'+Number(x.balance).toLocaleString("ru-RU")+' 🪙</b></div>').join("")+'</article>';
-  $("hello").textContent = "Привет, "+(m.name || "пользователь")+"!";
-  $("avatar").textContent = (m.name || "L").slice(0,1).toUpperCase();
-  if (m.is_owner && !$("admin-nav")) {
-    const nav = document.createElement("button");
-    nav.id="admin-nav"; nav.className="nav"; nav.dataset.section="admin";
-    nav.innerHTML="⚙ <span>Админ-панель</span>"; $("navigation").append(nav);
-  }
+    '<h2 class="section-head">Paradise Reef</h2>'+
+    '<div class="home-tiles">'+
+      '<button class="home-tile" data-open-section="catalog"><span class="tile-icon">🛒</span>Магазин</button>'+
+      '<button class="home-tile" data-open-section="transfers"><span class="tile-icon">💸</span>Переводы</button>'+
+      '<button class="home-tile" data-open-section="jobs"><span class="tile-icon">💼</span>Работа</button>'+
+      '<button class="home-tile" data-open-section="games"><span class="tile-icon">🎡</span>Колесо</button>'+
+    '</div>'+
+    '<article class="profile-hero"><div class="username">@'+esc(m.username||m.name||"user")+'</div><div class="big-balance">'+Number(m.balance).toLocaleString("ru-RU")+' 🪙</div><div class="profile-pills"><span>🏆 Топ #'+esc(p.rank)+'</span><span>⚠️ Варны: 0</span></div></article>'+
+    '<article class="stat-card"><strong>Профессия</strong><span>'+(job?esc(job.name)+' · Уровень '+esc(m.job_level||1):'Пока не выбрана')+'</span><small>'+(job?Number(job.salary).toLocaleString("ru-RU")+' LDCoin за смену':'Выбери профессию в разделе «Работа».')+'</small></article>'+
+    '<article class="stat-card" style="margin-top:14px"><strong>Статистика игр</strong><div class="leader-row"><span>Сыграно игр</span><b>'+Number(p.games_played||0).toLocaleString("ru-RU")+'</b></div><div class="leader-row"><span>Покупки</span><b>'+Number(p.items.length).toLocaleString("ru-RU")+'</b></div></article>'+
+    '<div class="section-head"><h2>🏆 Топ игроков</h2></div><article class="stat-card leaderboard">'+board.top.map(x=>'<div class="leader-row"><span>'+esc(x.medal)+'</span><strong>'+(x.username?'@'+esc(x.username):esc(x.name))+'</strong><b>'+Number(x.balance).toLocaleString("ru-RU")+' 🪙</b></div>').join("")+'</article>';
+  $("avatar").textContent=(m.name||"L").slice(0,1).toUpperCase();
 }
 
 async function renderSection(section) {
@@ -165,6 +159,7 @@ $("content").addEventListener("click", async e => {
   if (!button) return;
   const id = button.id;
   const action = button.dataset.action;
+  if (button.dataset.openSection) { openSection(button.dataset.openSection); return; }
   button.disabled = true;
   try {
     if (id === "bank-btn") { const r=await api("/bank",{method:"POST"}); notice("Банк начислил "+r.amount+" LD Coin.","success"); await home(); }
@@ -172,6 +167,7 @@ $("content").addEventListener("click", async e => {
     else if (id === "job-btn") { await api("/jobs/select",{method:"POST",body:JSON.stringify({job_key:$("job-select").value})}); notice("Профессия выбрана.","success"); await home(); }
     else if (id === "job-quit") { await api("/jobs/quit",{method:"POST"}); notice("Ты уволился. Сменить профессию можно будет через 12 часов.","success"); await home(); }
     else if (id === "retry-btn") await load();
+    else if (action === "job-select") { await api("/jobs/select",{method:"POST",body:JSON.stringify({job_key:button.dataset.key})}); notice("Профессия выбрана.","success"); await openSection("jobs"); }
     else if (action === "pet-toggle") { await api("/pets/"+encodeURIComponent(button.dataset.id)+"/toggle",{method:"POST"}); notice("Состояние питомца обновлено.","success"); await openSection("profile"); }
     else if (action === "shop-buy") { const r=await api("/shop/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice("Покупка выполнена: "+r.item,"success"); await openSection("catalog"); }
     else if (action === "egg-buy") { const r=await api("/eggs/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice("Из яйца появился питомец: "+r.pet+"!","success"); await openSection("catalog"); }
@@ -209,10 +205,10 @@ $("content").addEventListener("submit", async e => {
   } catch(error) { notice(error.message); }
 });
 
-$("navigation").addEventListener("click", e => {
+document.querySelectorAll("#navigation,#mobile-navigation").forEach(nav=>nav.addEventListener("click", e => {
   const button=e.target.closest(".nav");
   if (button) openSection(button.dataset.section||"home");
-});
+}));
 
 async function load() {
   if (!initData) {
@@ -222,8 +218,7 @@ async function load() {
   }
   const prefs = await api("/settings");
   document.documentElement.dataset.theme = prefs.theme || "lavender";
-  const requested = new URLSearchParams(window.location.search).get("section") || "home";
-  await openSection(titles[requested] ? requested : "home");
+  await openSection("home");
 }
 load().catch(error => {
   const message = error?.message || "Неизвестная ошибка запуска Mini App.";
