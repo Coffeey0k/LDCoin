@@ -83,3 +83,22 @@ def test_verify_telegram_init_data(monkeypatch):
         assert False, "invalid signature should be rejected"
     except HTTPException as exc:
         assert exc.status_code == 401
+
+
+def test_new_user_receives_one_time_500_coin_welcome_grant():
+    from app.services import get_or_create_user
+
+    db = make_db()
+    payload = {"id": 2001, "first_name": "New", "username": "new_user"}
+    user = get_or_create_user(db, payload)
+    db.commit()
+
+    assert user.wallet.balance == 500
+    assert len(db.scalars(select(LedgerTransaction)).all()) == 1
+    assert db.scalars(select(LedgerEntry)).all()
+    # A subsequent login updates the existing account but never grants another bonus.
+    same_user = get_or_create_user(db, payload)
+    db.commit()
+    assert same_user.id == user.id
+    assert same_user.wallet.balance == 500
+    assert len(db.scalars(select(LedgerTransaction)).all()) == 1
