@@ -16,6 +16,8 @@ jobs:
         run: pip install -r backend/requirements.txt
       - name: Compile Python files
         run: python -m compileall -q backend/app backend/migrations
+      - name: Check Mini App JavaScript syntax
+        run: node --check miniapp/app.js
       - name: Run tests
         env:
           PYTHONPATH: backend
