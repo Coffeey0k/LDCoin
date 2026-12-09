@@ -167,7 +167,8 @@ $("content").addEventListener("click", async e => {
   try {
     if (id === "bank-btn") { const r=await api("/bank",{method:"POST"}); notice("Банк начислил "+r.amount+" LD Coin.","success"); await home(); }
     else if (id === "work-btn") { const r=await api("/work",{method:"POST"}); notice("За смену начислено "+r.amount+" LD Coin.","success"); await home(); }
-    else if (id === "job-btn") { await api("/jobs/select",{method:"POST",body:JSON.stringify({job_key:$("job-select").value})}); notice("Профессия выбрана.","success"); await home(); }\n    else if (id === "job-quit") { await api("/jobs/quit",{method:"POST"}); notice("Ты уволился. Сменить профессию можно будет через 12 часов.","success"); await home(); }
+    else if (id === "job-btn") { await api("/jobs/select",{method:"POST",body:JSON.stringify({job_key:$("job-select").value})}); notice("Профессия выбрана.","success"); await home(); }
+    else if (id === "job-quit") { await api("/jobs/quit",{method:"POST"}); notice("Ты уволился. Сменить профессию можно будет через 12 часов.","success"); await home(); }
     else if (id === "retry-btn") await load();
     else if (action === "pet-toggle") { await api("/pets/"+encodeURIComponent(button.dataset.id)+"/toggle",{method:"POST"}); notice("Состояние питомца обновлено.","success"); await openSection("pets"); }
     else if (action === "shop-buy") { const r=await api("/shop/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice("Покупка выполнена: "+r.item,"success"); await openSection("catalog"); }
