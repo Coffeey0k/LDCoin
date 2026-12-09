@@ -88,9 +88,9 @@ def webhook_secret() -> str:
     return hashlib.sha256(settings.bot_token.encode()).hexdigest()
 
 
-def menu():
-    """Native Telegram menu; all actions run in the bot against the shared database."""
-    return InlineKeyboardMarkup(inline_keyboard=[
+def menu(user_id: int | None = None):
+    """Native Telegram menu with an admin entry visible only to authorized users."""
+    rows = [
         [InlineKeyboardButton(text="🏠 Главная", callback_data="nav:home"),
          InlineKeyboardButton(text="🎮 Игры", callback_data="nav:games")],
         [InlineKeyboardButton(text="📦 Каталог", callback_data="nav:catalog"),
@@ -98,6 +98,14 @@ def menu():
         [InlineKeyboardButton(text="👤 Профиль", callback_data="nav:profile"),
          InlineKeyboardButton(text="💼 Работа", callback_data="nav:jobs")],
     ]
+    if user_id is not None and is_admin_id(user_id):
+        rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", callback_data="admin:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def back_keyboard(keyboard=None, user_id: int | None = None):
+    rows = list(keyboard.inline_keyboard) if keyboard else []
+    rows.append([InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")])
     if user_id is not None and is_admin_id(user_id):
         rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", callback_data="admin:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
