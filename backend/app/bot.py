@@ -8,7 +8,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.filters import Command, CommandStart
 from sqlalchemy import select, func
-from .models import User, Wallet, InventoryItem, UsageEvent, Pet, WorkState
+from .models import User, Wallet, InventoryItem, UsageEvent, Pet, WorkState, ShopItem
 from aiogram.types import (
     CallbackQuery,
     ErrorEvent,
@@ -292,7 +292,10 @@ async def native_navigation(callback: CallbackQuery):
         elif section=="games":
             await callback.message.answer(seasonal_message("🎮 Игры","Выбери игру. У каждой игры отдельное ограничение на повторный запуск — один час."),reply_markup=game_menu())
         elif section=="catalog":
-            await callback.message.answer(seasonal_message("📦 Каталог LDCoin","Выбери яйцо. Содержимое Проклятого яйца скрыто до покупки."),reply_markup=egg_menu())
+            items=db.scalars(select(ShopItem).where(ShopItem.active.is_(True)).order_by(ShopItem.price.asc())).all()
+            rows=[[InlineKeyboardButton(text=f"{item.name} · {item.price:,} 🪙".replace(","," "),callback_data="shop:"+item.item_key)] for item in items]
+            rows += egg_menu().inline_keyboard
+            await callback.message.answer(seasonal_message("📦 Каталог LDCoin","Сначала обычные товары, ниже — яйца. Содержимое Проклятого яйца скрыто до покупки."),reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
         elif section=="transfers":
             await callback.message.answer("💸 Переводы\nФормат: /transfer TELEGRAM_ID СУММА\nЛимит одного перевода — 200 000 LDCoin.",reply_markup=menu())
         elif section=="profile":
@@ -301,7 +304,9 @@ async def native_navigation(callback: CallbackQuery):
             items=db.scalars(select(InventoryItem).where(InventoryItem.user_id==user.id)).all()
             pets=db.scalars(select(Pet).where(Pet.user_id==user.id)).all()
             body=f"@{user.username or user.first_name}\n🪙 Баланс: {user.wallet.balance:,} LDCoin\n🏆 Место в топе: #{rank}\n🎮 Игр сыграно: {games}\n🐾 Питомцев: {len(pets)}\n🎁 Покупки: "+(", ".join(f"{x.name} ×{x.quantity}" for x in items) or "пока нет")
-            await callback.message.answer(seasonal_message("👤 Профиль",body.replace(","," ")),reply_markup=menu())
+            pet_rows=[[InlineKeyboardButton(text=("⏸ " if pet.active else "▶️ ")+pet.name,callback_data="pet:"+pet.id)] for pet in pets]
+            keyboard=InlineKeyboardMarkup(inline_keyboard=pet_rows+menu().inline_keyboard)
+            await callback.message.answer(seasonal_message("👤 Профиль",body.replace(","," ")),reply_markup=keyboard)
         elif section=="jobs":
             state=db.get(WorkState,user.id)
             lines=[f"{key} — {job['name']}: {job['salary']:,} 🪙 / {job['cooldown']} ч" for key,job in JOBS.items() if not job.get("admin_only") or is_admin_id(user.telegram_id)]
@@ -407,6 +412,43 @@ async def native_egg_buy(callback: CallbackQuery):
         except Exception as exc:
             db.rollback()
             await callback.message.answer("Не удалось открыть яйцо: "+str(exc))
+
+
+@dp.callback_query(F.data.startswith("shop:"))
+async def native_shop_buy(callback: CallbackQuery):
+    key=(callback.data or "").split(":",1)[1]
+    await callback.answer()
+    if not callback.message:return
+    with SessionLocal() as db:
+        user=load_callback_user(callback,db)
+        item=db.scalar(select(ShopItem).where(ShopItem.item_key==key,ShopItem.active.is_(True)))
+        if not item:
+            await callback.message.answer("Товар больше не доступен.");return
+        if user.wallet.balance<item.price:
+            await callback.message.answer("Недостаточно LDCoin.");return
+        system=ensure_system_wallet(db)
+        post_transaction(db,"shop_purchase",[(user.wallet,-item.price),(system,item.price)],user.id,"Покупка: "+item.name)
+        inventory=db.scalar(select(InventoryItem).where(InventoryItem.user_id==user.id,InventoryItem.item_key==key))
+        if inventory: inventory.quantity+=1
+        else: db.add(InventoryItem(user_id=user.id,item_key=key,name=item.name,quantity=1))
+        log_event(db,user.id,"shop_purchase","telegram")
+        db.commit()
+        await callback.message.answer(f"Куплено: {item.name}. Остаток: {user.wallet.balance:,} LDCoin".replace(","," "),reply_markup=menu())
+
+
+@dp.callback_query(F.data.startswith("pet:"))
+async def native_pet_toggle(callback: CallbackQuery):
+    pet_id=(callback.data or "").split(":",1)[1]
+    await callback.answer()
+    if not callback.message:return
+    with SessionLocal() as db:
+        user=load_callback_user(callback,db)
+        pet=db.scalar(select(Pet).where(Pet.id==pet_id,Pet.user_id==user.id))
+        if not pet:
+            await callback.message.answer("Питомец не найден.");return
+        pet.active=not pet.active
+        db.commit()
+        await callback.message.answer(("Питомец активирован: " if pet.active else "Питомец отключён: ")+pet.name,reply_markup=menu())
 
 
 @dp.callback_query(F.data.startswith("job:"))
