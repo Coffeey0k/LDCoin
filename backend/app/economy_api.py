@@ -6,7 +6,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from .api import current_user
 from .db import get_db
-from .models import User, Wallet, Pet, ShopItem, UsageEvent, InventoryItem
+from .models import User, Wallet, Pet, ShopItem, UsageEvent, InventoryItem, WorkState
 from .services import utcnow, log_event, credit, ensure_system_wallet, post_transaction, is_admin_id
 
 router = APIRouter(prefix="/api")
@@ -229,3 +229,14 @@ def admin_catalog_delete(item_key: str, user: User = Depends(active_user), db: S
     item.active=False
     db.commit()
     return {"ok":True}
+
+@router.post("/jobs/quit")
+def quit_job(user: User = Depends(active_user), db: Session = Depends(get_db)):
+    state = db.get(WorkState, user.id)
+    if not state or not state.job_key:
+        raise HTTPException(400, "У тебя сейчас нет активной профессии.")
+    state.job_key = None
+    state.streak = 0
+    state.switch_available_at = utcnow() + timedelta(hours=12)
+    db.commit()
+    return {"ok": True, "switch_available_at": state.switch_available_at.isoformat()}
