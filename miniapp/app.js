@@ -6,9 +6,7 @@ const $ = id => document.getElementById(id);
 let me = null;
 let activeSection = "home";
 const titles = {
-  home:"Главная", profile:"Профиль", inventory:"Инвентарь", pets:"Питомцы",
-  shop:"Магазин", market:"Рынок", quests:"Задания", friends:"Друзья",
-  notifications:"Уведомления", settings:"Настройки", admin:"Статистика"
+  home:"Главная", games:"Игры", catalog:"Каталог", transfers:"Переводы", profile:"Профиль", settings:"Настройки", admin:"Админ-панель"
 };
 
 function esc(value) {
@@ -52,7 +50,7 @@ function setActive(section) {
 
 async function home() {
   loading();
-  const [m, jobs] = await Promise.all([api("/me"), api("/jobs")]);
+  const [m, jobs, board] = await Promise.all([api("/me"), api("/jobs"), api("/leaderboard")]);
   me = m;
   const jobOptions = jobs.map(j=>'<option value="'+esc(j.key)+'" '+(j.key===m.job?'selected':'')+'>'+esc(j.name)+' — '+Number(j.salary).toLocaleString("ru-RU")+' LD / '+esc(j.cooldown)+' ч</option>').join("");
   $("content").innerHTML =
@@ -64,7 +62,7 @@ async function home() {
     '<div class="section-head"><div><div class="eyebrow">ПРОФЕССИЯ</div><h2>Работа</h2></div></div>'+
     '<div class="actions"><select id="job-select" class="action" '+(m.job?'disabled':'')+'>'+jobOptions+'</select><button id="job-btn" class="action" '+(m.job?'disabled':'')+'>'+(m.job?'Профессия выбрана':'Выбрать профессию')+'</button></div>'+
     '<div class="section-head" style="margin-top:26px"><div><div class="eyebrow">БЫСТРЫЕ ДЕЙСТВИЯ</div><h2>Твой следующий шаг</h2></div></div>'+
-    '<div class="actions"><button id="bank-btn" class="action primary">Получить награду банка <span>↗</span></button><button id="work-btn" class="action">Завершить смену <span>→</span></button></div>';
+    '<div class="actions"><button id="bank-btn" class="action primary">Получить награду банка <span>↗</span></button><button id="work-btn" class="action">Завершить смену <span>→</span></button></div>'+'<div class="section-head" style="margin-top:28px"><h2>🏆 Топ игроков</h2></div>'+'<article class="stat-card leaderboard">'+board.top.map(x=>'<div class="leader-row"><span>'+esc(x.medal)+'</span><strong>'+(x.username?'@'+esc(x.username):esc(x.name))+'</strong><b>'+Number(x.balance).toLocaleString("ru-RU")+' 🪙</b></div>').join("")+'</article>';
   $("hello").textContent = "Привет, "+(m.name || "пользователь")+"!";
   $("avatar").textContent = (m.name || "L").slice(0,1).toUpperCase();
   if (m.is_owner && !$("admin-nav")) {
@@ -76,9 +74,24 @@ async function home() {
 
 async function renderSection(section) {
   if (section === "home") return home();
+
+  if (section === "games") {
+    const rows = await api("/games");
+    $("content").innerHTML = '<div class="section-head"><h2>🎮 Игры</h2><small>Без ставок и потери монет. Повторный запуск каждой игры — через час.</small></div><div class="stats-grid">'+rows.map(g=>'<article class="stat-card"><strong>'+esc(g.name)+'</strong><small>'+esc(g.description)+'</small><button class="action primary" data-action="game-play" data-game="'+esc(g.key)+'">Играть</button></article>').join("")+'</div>';
+    return;
+  }
+  if (section === "catalog") {
+    const [eggs,items] = await Promise.all([api("/eggs"),api("/shop")]);
+    $("content").innerHTML = '<div class="section-head"><h2>🥚 Яйца LDCoin</h2></div><div class="stats-grid">'+eggs.map(x=>'<article class="stat-card"><strong>'+esc(x.name)+'</strong><span>'+Number(x.price).toLocaleString("ru-RU")+' 🪙</span><small>'+x.odds.map(o=>esc(o.name)+" — "+o.chance+"%").join("<br>")+'</small><button class="action primary" data-action="egg-buy" data-key="'+esc(x.key)+'">Купить и открыть</button></article>').join("")+'</div><div class="section-head"><h2>📦 Товары</h2></div><div class="stats-grid">'+(items.length?items.map(p=>'<article class="stat-card"><strong>'+esc(p.name)+'</strong><small>'+Number(p.price).toLocaleString("ru-RU")+' 🪙</small><button class="action" data-action="shop-buy" data-key="'+esc(p.key)+'">Купить</button></article>').join(""):empty("Каталог товаров пока пуст."))+'</div>';
+    return;
+  }
+  if (section === "transfers") {
+    $("content").innerHTML = '<div class="section-head"><h2>💸 Перевод LDCoin</h2><small>Лимит одного перевода — 200 000 монет.</small></div><form id="transfer-form" class="actions"><input id="recipient" type="number" min="1" placeholder="Telegram ID получателя" required><input id="amount" type="number" min="1" max="200000" placeholder="Сумма" required><button class="action primary" type="submit">Перевести ↗</button></form>';
+    return;
+  }
   if (section === "profile") {
-    const m = me || await api("/me");
-    $("content").innerHTML = '<div class="stats-grid">'+card("Имя",m.name||"—","Публичный профиль")+card("Уровень",m.level,m.xp+" XP")+card("Баланс",Number(m.balance).toLocaleString("ru-RU"),"LD Coin")+'</div>'+
+    const m = await api("/profile");
+    $("content").innerHTML = '<div class="stats-grid">'+card("Username",m.username?"@"+m.username:m.name||"—","Публичный профиль")+card("Место в топе","#"+m.rank,"Рейтинг по балансу")+card("Баланс",Number(m.balance).toLocaleString("ru-RU"),"LDCoin")+card("Игр сыграно",m.games_played,"Всего раундов")+'</div>'+
       '<div class="section-head"><div><div class="eyebrow">ПЕРЕВОД</div><h2>Отправить LD Coin</h2></div></div>'+
       '<form id="transfer-form" class="actions"><input id="recipient" type="number" min="1" placeholder="Telegram ID получателя" required><input id="amount" type="number" min="1" max="200000" placeholder="Сумма" required><button class="action primary" type="submit">Перевести ↗</button></form>';
     return;
