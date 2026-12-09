@@ -149,6 +149,19 @@ def menu(user_id: int | None = None):
     return bind_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user_id) if user_id is not None else InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def private_start_menu(user_id: int):
+    """Include a direct launch button so /start always opens this deployed Mini App."""
+    base = menu(user_id)
+    rows = list(base.inline_keyboard)
+    rows.append([
+        InlineKeyboardButton(
+            text="🌐 Открыть LDCoin",
+            web_app=WebAppInfo(url=public_app_url()),
+        )
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def back_keyboard(keyboard=None, user_id: int | None = None):
     rows = list(keyboard.inline_keyboard) if keyboard else []
     rows.append([InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")])
@@ -205,7 +218,7 @@ async def start(message: Message):
                 "Выбирай действие на кнопках под этим сообщением.\n"
                 "Баланс и покупки синхронизируются с Mini App через общую базу.",
             ),
-            reply_markup=menu(message.from_user.id if message.from_user else None),
+            reply_markup=private_start_menu(message.from_user.id),
         )
 
 
@@ -873,13 +886,17 @@ async def configure_webhook(bot: Bot):
         drop_pending_updates=False,
     )
     # Keep Telegram's global menu button pointed at this deployment's current Mini App.
-    await bot.set_chat_menu_button(
-        menu_button=MenuButtonWebApp(
-            text="Открыть LDCoin",
-            web_app=WebAppInfo(url=public_app_url()),
+    try:
+        await bot.set_chat_menu_button(
+            menu_button=MenuButtonWebApp(
+                text="LDCoin",
+                web_app=WebAppInfo(url=public_app_url()),
+            )
         )
-    )
-    logger.info("Telegram Mini App menu button configured: %s", public_app_url())
+        logger.info("Telegram Mini App menu button configured: %s", public_app_url())
+    except Exception:
+        # A menu-button configuration problem must not take the bot offline.
+        logger.exception("Could not update Telegram Mini App menu button")
 
     info = await bot.get_webhook_info()
     logger.info("Telegram bot authorized: @%s (id=%s)", identity.username, identity.id)
