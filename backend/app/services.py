@@ -11,11 +11,19 @@ from .config import settings
 from .models import User, Profile, UserSettings, UserPrivacy, Wallet, LedgerTransaction, LedgerEntry, WorkState, UsageEvent
 
 JOBS = {
-    "courier": {"name": "Курьер", "salary": 1000, "cooldown": 3},
-    "barista": {"name": "Бариста", "salary": 3000, "cooldown": 6},
-    "engineer": {"name": "Инженер", "salary": 5000, "cooldown": 12},
+    "artist": {"name": "🎨 Художник", "salary": 500, "cooldown": 2, "description": "Рисуй шедевры и продавай их жителям Lavender Dream."},
+    "musician": {"name": "🎸 Музыкант", "salary": 500, "cooldown": 2, "description": "Играй музыку и собирай монетки благодарных слушателей."},
+    "photographer": {"name": "📸 Фотограф", "salary": 1000, "cooldown": 3, "description": "Лови красивые моменты и превращай их в LDCoin."},
+    "gardener": {"name": "🌿 Садовник", "salary": 1000, "cooldown": 3, "description": "Ухаживай за тропическим садом Lavender Dream."},
+    "cook": {"name": "🍳 Повар", "salary": 1000, "cooldown": 3, "description": "Готовь вкусности и корми жителей чата."},
+    "veterinarian": {"name": "🩺 Ветеринар", "salary": 1200, "cooldown": 4, "description": "Лечи питомцев и получай награду за свою заботу."},
+    "programmer": {"name": "💻 Программист", "salary": 1400, "cooldown": 5, "description": "Создавай технологии и зарабатывай LDCoin."},
+    "ruler": {"name": "👑 Правитель Lavender Dream", "salary": 10000, "cooldown": 12, "description": "Управляй островом и получай награду.", "admin_only": True},
 }
 SYSTEM_WALLET_CODE = "SYSTEM_MINT"
+
+def is_admin_id(telegram_id: int) -> bool:
+    return telegram_id == settings.owner_id or telegram_id in settings.admin_id_set
 
 def utcnow():
     return datetime.now(timezone.utc)
@@ -50,6 +58,8 @@ def get_or_create_user(db: Session, tg_user: dict) -> User:
     db.add_all([UserSettings(user_id=user.id), UserPrivacy(user_id=user.id)])
     log_event(db, user.id, "registration", "telegram")
     db.flush()
+    # The welcome grant is issued only on first registration and recorded in the ledger.
+    credit(db, user, 500, "Стартовый бонус новому пользователю", "welcome_bonus")
     return user
 
 def verify_init_data(init_data: str) -> dict:
@@ -135,6 +145,8 @@ def claim_work(db: Session, user: User) -> int:
     job = JOBS.get(state.job_key)
     if not job:
         raise ValueError("Эта профессия пока недоступна.")
+    if job.get("admin_only") and not is_admin_id(user.telegram_id):
+        raise ValueError("Профессия Правителя доступна только администраторам.")
     now = utcnow()
     cooldown = timedelta(hours=job["cooldown"])
     if state.last_work_at and state.last_work_at + cooldown > now:
