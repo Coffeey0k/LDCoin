@@ -171,7 +171,7 @@ async def help_command(message: Message):
             "/profile — посмотреть профиль\n"
             "Также можно использовать кнопки под сообщением.",
         ),
-        reply_markup=menu(),
+        reply_markup=menu(message.from_user.id if message.from_user else None),
     )
 
 
@@ -187,7 +187,7 @@ async def bank(message: Message):
             await message.answer(seasonal_message("🏦 Банк", body), reply_markup=menu(user.telegram_id))
         except ValueError as exc:
             db.rollback()
-            await message.answer(seasonal_message("Банк пока недоступен", str(exc)), reply_markup=menu())
+            await message.answer(seasonal_message("Банк пока недоступен", str(exc)), reply_markup=menu(user.telegram_id))
 
 
 @dp.message(Command("balance"), F.chat.type == "private")
@@ -337,7 +337,7 @@ async def native_game(callback: CallbackQuery):
         since=utcnow()-timedelta(hours=1)
         recent=db.scalar(select(func.count(UsageEvent.id)).where(UsageEvent.user_id==user.id,UsageEvent.event_type=="game_"+game,UsageEvent.created_at>=since)) or 0
         if recent:
-            await callback.message.answer("Эта игра снова станет доступна через час.",reply_markup=game_menu())
+            await callback.message.answer("Эта игра снова станет доступна через час.",reply_markup=back_keyboard(game_menu(), message.from_user.id if message.from_user else None))
             return
         if game in {"coin","guess"}:
             if game=="coin":
@@ -495,6 +495,49 @@ async def native_job(callback: CallbackQuery):
         await callback.message.answer("Профессия выбрана: "+JOBS[key]["name"],reply_markup=menu())
 
 
+
+@dp.callback_query(F.data == "admin:home")
+async def admin_menu_callback(callback: CallbackQuery):
+    await callback.answer()
+    if not callback.from_user or not is_admin_id(callback.from_user.id):
+        if callback.message:
+            await callback.message.answer("Недостаточно прав.")
+        return
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💰 Выдать", callback_data="admin:give"), InlineKeyboardButton(text="➖ Снять", callback_data="admin:take")],
+        [InlineKeyboardButton(text="🔄 Установить баланс", callback_data="admin:set"), InlineKeyboardButton(text="🔎 Баланс", callback_data="admin:user")],
+        [InlineKeyboardButton(text="🛍️ Каталог", callback_data="admin:catalog")],
+        [InlineKeyboardButton(text="👥 Пользователи", callback_data="admin:users"), InlineKeyboardButton(text="📊 Статистика", callback_data="admin:stats")],
+        [InlineKeyboardButton(text="🚫 Блокировка", callback_data="admin:ban")],
+        [InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")],
+    ])
+    await callback.message.answer(seasonal_message("⚙️ Админ-панель", "Выбери действие для управления LDCoin."), reply_markup=keyboard)
+
+
+@dp.callback_query(F.data.startswith("admin:"))
+async def admin_action_callback(callback: CallbackQuery):
+    action = (callback.data or "").split(":", 1)[1]
+    await callback.answer()
+    if not callback.from_user or not is_admin_id(callback.from_user.id):
+        if callback.message:
+            await callback.message.answer("Недостаточно прав.")
+        return
+    instructions = {
+        "give": "Выдать монеты: /give TELEGRAM_ID СУММА",
+        "take": "Снять монеты: /take TELEGRAM_ID СУММА",
+        "set": "Установить баланс: /setbalance TELEGRAM_ID СУММА",
+        "user": "Посмотреть баланс: /user TELEGRAM_ID",
+        "catalog": "Товары: /item_add key|Название|категория|цена; /item_edit key|Название|категория|цена; /item_del key",
+        "users": "Список пользователей: /users",
+        "stats": "Статистика: /stats",
+        "ban": "Блокировка: /ban TELEGRAM_ID или /unban TELEGRAM_ID",
+    }
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⬅️ Назад в админ-панель", callback_data="admin:home")],
+        [InlineKeyboardButton(text="🏠 Главное меню", callback_data="nav:home")],
+    ])
+    await callback.message.answer(seasonal_message("⚙️ Управление", instructions.get(action, "Выбери действие в админ-панели.")), reply_markup=keyboard)
+
 @dp.message(Command("transfer"), F.chat.type == "private")
 async def transfer_command(message: Message):
     parts = (message.text or "").split()
@@ -540,7 +583,7 @@ async def games_command(message: Message):
 @dp.message(Command("catalog"), F.chat.type == "private")
 @dp.message(F.text.casefold() == "каталог", F.chat.type == "private")
 async def catalog_command(message: Message):
-    await message.answer(seasonal_message("📦 Каталог LDCoin", "Выбери яйцо, чтобы купить и открыть его прямо здесь."), reply_markup=egg_menu())
+    await message.answer(seasonal_message("📦 Каталог LDCoin", "Выбери яйцо, чтобы купить и открыть его прямо здесь."), reply_markup=back_keyboard(egg_menu(), message.from_user.id if message.from_user else None))
 
 
 
