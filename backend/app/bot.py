@@ -257,7 +257,7 @@ async def top_players(message: Message):
             label = "@" + member.username if member.username else (member.first_name or "Игрок")
             place = medals[index-1] if index <= 3 else str(index) + "."
             lines.append(f"{place} {label} — {balance_value:,} 🪙".replace(",", " "))
-        await message.answer(seasonal_message("🏆 Топ игроков", "\\n".join(lines) or "Пока нет игроков."), reply_markup=menu())
+        await message.answer(seasonal_message("🏆 Топ игроков", "\n".join(lines) or "Пока нет игроков."), reply_markup=menu())
 
 
 @dp.message(Command("games"), F.chat.type == "private")
