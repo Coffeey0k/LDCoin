@@ -144,7 +144,7 @@ async function openSection(section) {
   }
 }
 async function showAdmin() {
-  const [s,users] = await Promise.all([api("/admin/stats"),api("/admin/users")]);
+  const [s,users,items] = await Promise.all([api("/admin/stats"),api("/admin/users"),api("/shop")]);
   const max = Math.max(1,...s.daily_events.map(x=>x.count));
   const bars = s.daily_events.map(x=>'<div class="bar-col"><div class="bar" style="height:'+Math.max(3,x.count/max*100)+'%"></div><small>'+esc(x.date.slice(5))+'</small></div>').join("");
   $("content").innerHTML =
@@ -154,7 +154,8 @@ async function showAdmin() {
     '<form id="admin-balance-form" class="actions"><input id="admin-tg" type="number" placeholder="Telegram ID" required><input id="admin-amount" type="number" min="1" placeholder="Количество LDCoin" required><select id="admin-op"><option value="credit">➕ Выдать</option><option value="debit">➖ Забрать</option></select><button class="action primary" type="submit">Выполнить</button></form>'+
     '<div class="section-head"><h2>🛍️ Добавить товар</h2></div>'+
     '<form id="admin-item-form" class="actions"><input id="item-key" placeholder="Ключ товара" required><input id="item-name" placeholder="Название" required><input id="item-category" placeholder="Категория" value="item"><input id="item-price" type="number" min="0" placeholder="Цена" required><button class="action primary" type="submit">Добавить в каталог</button></form>'+
-    '<div class="section-head"><h2>👥 Пользователи</h2></div><div class="stats-grid">'+users.map(u=>'<article class="stat-card"><strong>'+(u.username?'@'+esc(u.username):esc(u.name))+'</strong><span>ID: '+u.telegram_id+'</span><small>'+Number(u.balance).toLocaleString("ru-RU")+' 🪙 · '+esc(u.status)+'</small><button class="action" data-action="user-status" data-id="'+u.telegram_id+'" data-status="'+esc(u.status)+'">'+(u.status==="active"?"Заблокировать":"Разблокировать")+'</button></article>').join("")+'</div>';
+    '<div class="section-head"><h2>👥 Пользователи</h2></div><div class="stats-grid">'+users.map(u=>'<article class="stat-card"><strong>'+(u.username?'@'+esc(u.username):esc(u.name))+'</strong><span>ID: '+u.telegram_id+'</span><small>'+Number(u.balance).toLocaleString("ru-RU")+' 🪙 · '+esc(u.status)+'</small><button class="action" data-action="user-balance" data-id="'+u.telegram_id+'">Посмотреть баланс</button><button class="action" data-action="user-status" data-id="'+u.telegram_id+'" data-status="'+esc(u.status)+'">'+(u.status==="active"?"Заблокировать":"Разблокировать")+'</button></article>').join("")+'</div>'+
+    '<div class="section-head"><h2>📦 Управление каталогом</h2></div><div class="stats-grid">'+(items.length?items.map(x=>'<article class="stat-card"><strong>'+esc(x.name)+'</strong><small>'+Number(x.price).toLocaleString("ru-RU")+' 🪙 · '+esc(x.category)+'</small><button class="action" data-action="product-edit" data-key="'+esc(x.key)+'" data-name="'+esc(x.name)+'" data-category="'+esc(x.category)+'" data-price="'+x.price+'">Изменить</button><button class="action" data-action="product-delete" data-key="'+esc(x.key)+'">Удалить</button></article>').join(""):empty("В каталоге пока нет товаров."))+'</div>';
 }
 
 
@@ -173,6 +174,9 @@ $("content").addEventListener("click", async e => {
     else if (action === "pet-toggle") { await api("/pets/"+encodeURIComponent(button.dataset.id)+"/toggle",{method:"POST"}); notice("Состояние питомца обновлено.","success"); await openSection("pets"); }
     else if (action === "shop-buy") { const r=await api("/shop/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice("Покупка выполнена: "+r.item,"success"); await openSection("catalog"); }
     else if (action === "egg-buy") { const r=await api("/eggs/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice("Из яйца появился питомец: "+r.pet+"!","success"); await openSection("catalog"); }
+    else if (action === "user-balance") { const r=await api("/admin/users/"+button.dataset.id); notice((r.username?"@"+r.username:r.name)+" · "+Number(r.balance).toLocaleString("ru-RU")+" LDCoin · "+r.status,"success"); }
+    else if (action === "product-edit") { const name=prompt("Новое название товара",button.dataset.name); if(name===null)return; const price=Number(prompt("Новая цена",button.dataset.price)); if(!Number.isFinite(price)||price<0)return; await api("/admin/catalog/"+encodeURIComponent(button.dataset.key),{method:"PUT",body:JSON.stringify({item_key:button.dataset.key,name,category:button.dataset.category,price,active:true})}); notice("Товар обновлён.","success"); await showAdmin(); }
+    else if (action === "product-delete") { if(!confirm("Убрать товар из каталога?"))return; await api("/admin/catalog/"+encodeURIComponent(button.dataset.key),{method:"DELETE"}); notice("Товар удалён из каталога.","success"); await showAdmin(); }
     else if (action === "user-status") { const banned=button.dataset.status!=="active"; await api("/admin/"+(banned?"unban/":"ban/")+button.dataset.id,{method:"POST"}); notice(banned?"Пользователь разблокирован.":"Пользователь заблокирован.","success"); await showAdmin(); }
     else if (action === "game-play") { const game=button.dataset.game; const body={game}; if(game==="guess"){const guess=Number(prompt("Угадай число от 1 до 6")); if(!Number.isInteger(guess)||guess<1||guess>6)return; body.guess=guess;} const r=await api("/games/play",{method:"POST",body:JSON.stringify(body)}); notice(r.result+" · награда: "+r.reward+" LDCoin","success"); await openSection("games"); }
     else if (action === "friend-accept") { await api("/friends/"+encodeURIComponent(button.dataset.id)+"/accept",{method:"POST"}); notice("Заявка принята.","success"); await openSection("friends"); }
