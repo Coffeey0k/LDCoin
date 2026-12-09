@@ -5,7 +5,9 @@ from datetime import datetime
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramUnauthorizedError
-from aiogram.filters import Command, CommandStart\nfrom sqlalchemy import select\nfrom .models import User, Wallet
+from aiogram.filters import Command, CommandStart
+from sqlalchemy import select
+from .models import User, Wallet
 from aiogram.types import (
     CallbackQuery,
     ErrorEvent,
