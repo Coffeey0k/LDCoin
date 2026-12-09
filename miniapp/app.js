@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 let me = null;
 let activeSection = "home";
 const titles = {
-  home:"Главная", games:"Игры", catalog:"Каталог", transfers:"Переводы", profile:"Профиль", settings:"Настройки", admin:"Админ-панель"
+  home:"Paradise Reef", games:"Игры", catalog:"Магазин", transfers:"Переводы", profile:"Профиль", pets:"Питомцы", jobs:"Работа", settings:"Ещё", admin:"Админ-панель"
 };
 
 function esc(value) {
