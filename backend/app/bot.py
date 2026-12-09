@@ -1,13 +1,14 @@
 import hashlib
 import logging
 import os
-from datetime import datetime
+import random
+from datetime import datetime, timedelta, timezone
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.filters import Command, CommandStart
 from sqlalchemy import select, func
-from .models import User, Wallet, InventoryItem, UsageEvent
+from .models import User, Wallet, InventoryItem, UsageEvent, Pet, WorkState
 from aiogram.types import (
     CallbackQuery,
     ErrorEvent,
@@ -15,12 +16,11 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     Message,
     ReplyKeyboardRemove,
-    WebAppInfo,
 )
 
 from .config import settings
 from .db import SessionLocal
-from .services import claim_bank, claim_work, get_or_create_user, get_stats, is_admin_id, transfer
+from .services import JOBS, claim_bank, claim_work, get_or_create_user, get_stats, is_admin_id, transfer, utcnow, credit, ensure_system_wallet, post_transaction, log_event
 
 logger = logging.getLogger(__name__)
 dp = Dispatcher()
@@ -89,17 +89,35 @@ def webhook_secret() -> str:
 
 
 def menu():
-    """Five primary economy sections open the shared Mini App."""
-    base = public_app_url()
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="🏠 Главная", web_app=WebAppInfo(url=base + "?section=home")),
-             InlineKeyboardButton(text="🎮 Игры", web_app=WebAppInfo(url=base + "?section=games"))],
-            [InlineKeyboardButton(text="📦 Каталог", web_app=WebAppInfo(url=base + "?section=catalog")),
-             InlineKeyboardButton(text="💸 Переводы", web_app=WebAppInfo(url=base + "?section=transfers"))],
-            [InlineKeyboardButton(text="👤 Профиль", web_app=WebAppInfo(url=base + "?section=profile"))],
-        ]
-    )
+    """Native Telegram menu; all actions run in the bot against the shared database."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🏠 Главная", callback_data="nav:home"),
+         InlineKeyboardButton(text="🎮 Игры", callback_data="nav:games")],
+        [InlineKeyboardButton(text="📦 Каталог", callback_data="nav:catalog"),
+         InlineKeyboardButton(text="💸 Переводы", callback_data="nav:transfers")],
+        [InlineKeyboardButton(text="👤 Профиль", callback_data="nav:profile"),
+         InlineKeyboardButton(text="💼 Работа", callback_data="nav:jobs")],
+    ])
+
+
+def game_menu():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎰 Слот", callback_data="game:slot"),
+         InlineKeyboardButton(text="🎲 Кубик", callback_data="game:dice")],
+        [InlineKeyboardButton(text="🪙 Монетка", callback_data="game:coin"),
+         InlineKeyboardButton(text="🎯 Дартс", callback_data="game:darts")],
+        [InlineKeyboardButton(text="🃏 Угадай число", callback_data="game:guess")],
+    ])
+
+
+def egg_menu():
+    eggs = [("ordinary","🥚 Обычное · 1 000"),("ocean","🌊 Морское · 30 000"),
+            ("tropical","🌴 Тропическое · 60 000"),("mystic","🌙 Мистическое · 150 000"),
+            ("legendary","💎 Легендарное · 500 000"),("divine","👑 Божественное · 1 000 000"),
+            ("cursed","🕯️ Проклятое · 10 000")]
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=label, callback_data="egg:"+key)] for key,label in eggs
+    ])
 
 
 def load_user(message: Message, db):
@@ -124,7 +142,7 @@ async def start(message: Message):
             seasonal_message(
                 f"Добро пожаловать в LDCoin 2.0, {name}!",
                 "Выбирай действие на кнопках под этим сообщением.\n"
-                "Полный интерфейс экономики откроется в Mini App.",
+                "Баланс и покупки синхронизируются с Mini App через общую базу.",
             ),
             reply_markup=menu(),
         )
