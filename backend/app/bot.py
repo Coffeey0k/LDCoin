@@ -20,7 +20,7 @@ from aiogram.types import (
 
 from .config import settings
 from .db import SessionLocal
-from .services import claim_bank, claim_work, get_or_create_user, get_stats
+from .services import claim_bank, claim_work, get_or_create_user, get_stats, is_admin_id
 
 logger = logging.getLogger(__name__)
 dp = Dispatcher()
@@ -279,6 +279,18 @@ async def games_command(message: Message):
 @dp.message(F.text.casefold() == "каталог", F.chat.type == "private")
 async def catalog_command(message: Message):
     await message.answer(seasonal_message("📦 Каталог LDCoin", "Яйца, питомцы и товары доступны в разделе «Каталог» Mini App."), reply_markup=menu())
+
+
+
+@dp.message(Command("admin"), F.chat.type == "private")
+async def admin_panel(message: Message):
+    if not message.from_user or not is_admin_id(message.from_user.id):
+        await message.answer("Эта панель доступна только владельцу и администраторам.")
+        return
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="⚙ Открыть админ-панель", web_app=WebAppInfo(url=public_app_url() + "?section=admin"))
+    ]])
+    await message.answer(seasonal_message("⚙ Админ-панель", "Управление балансами, каталогом, пользователями и статистикой."), reply_markup=keyboard)
 
 
 @dp.message(Command("stats"), F.chat.type == "private")
