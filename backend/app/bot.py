@@ -131,7 +131,7 @@ def back_keyboard(keyboard=None, user_id: int | None = None):
     rows.append([InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")])
     if user_id is not None and is_admin_id(user_id):
         rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", callback_data="admin:home")])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    return bind_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user_id) if user_id is not None else InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def game_menu(user_id: int | None = None):
@@ -145,10 +145,10 @@ def game_menu(user_id: int | None = None):
     ]
     if user_id is not None and is_admin_id(user_id):
         rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", callback_data="admin:home")])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    return bind_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user_id) if user_id is not None else InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def egg_menu():
+def egg_menu(user_id: int | None = None):
     eggs = [("ordinary","🥚 Обычное · 1 000"),("ocean","🌊 Морское · 30 000"),
             ("tropical","🌴 Тропическое · 60 000"),("mystic","🌙 Мистическое · 150 000"),
             ("legendary","💎 Легендарное · 500 000"),("divine","👑 Божественное · 1 000 000"),
