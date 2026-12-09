@@ -270,7 +270,7 @@ async def transfer_command(message: Message):
         try:
             transfer(db, sender, recipient, int(parts[2]))
             db.commit()
-            await message.answer(seasonal_message("💸 Перевод выполнен", f"Отправлено: {int(parts[2]):,} LDCoin.\\nТекущий баланс: {sender.wallet.balance:,} LDCoin.".replace(",", " ")), reply_markup=menu())
+            await message.answer(seasonal_message("💸 Перевод выполнен", f"Отправлено: {int(parts[2]):,} LDCoin.\nТекущий баланс: {sender.wallet.balance:,} LDCoin.".replace(",", " ")), reply_markup=menu())
         except ValueError as exc:
             db.rollback()
             await message.answer(seasonal_message("Перевод не выполнен", str(exc)), reply_markup=menu())
