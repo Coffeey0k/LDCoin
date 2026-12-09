@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f2fa">
+  <title>LDCoin — состояние сервиса</title>
+  <style>
+    :root{color-scheme:light;--bg:#f5f2fa;--card:#fff;--ink:#272333;--muted:#777184;--line:#e8e2f0;--accent:#8d70b5;--ok:#23865b;--bad:#b64e58}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+    main{width:min(920px,calc(100% - 32px));margin:56px auto}.top{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:28px}
+    .brand{display:flex;align-items:center;gap:12px;font-weight:800;font-size:22px}.mark{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:#e8def5;color:#79599e}
+    .eyebrow{font-size:11px;letter-spacing:.18em;color:var(--muted);font-weight:700}.panel{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px;margin:16px 0;box-shadow:0 12px 35px #32234b0a}
+    h1{font-size:clamp(28px,5vw,42px);line-height:1.12;margin:8px 0 12px}p{color:var(--muted);margin:0}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:20px}
+    .metric{background:#faf8fc;border:1px solid var(--line);border-radius:14px;padding:17px}.metric span{display:block;color:var(--muted);font-size:13px}.metric strong{display:block;font-size:20px;margin-top:6px}
+    .status{display:inline-flex;align-items:center;gap:8px;border-radius:99px;background:#e8f5ee;color:var(--ok);padding:7px 12px;font-weight:700;font-size:13px}.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+    .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}a{display:inline-flex;align-items:center;text-decoration:none;background:var(--accent);color:white;padding:11px 16px;border-radius:12px;font-weight:700}a.secondary{background:#eee8f5;color:#654a88}
+    #details{font-size:13px;color:var(--muted);margin-top:12px}.chart{display:flex;align-items:end;gap:8px;height:100px;margin-top:16px}.bar{flex:1;min-width:10px;background:#a78bc9;border-radius:6px 6px 2px 2px;position:relative}.bar small{position:absolute;top:calc(100% + 5px);left:50%;transform:translateX(-50%);white-space:nowrap;color:var(--muted);font-size:10px}
+    @media(max-width:600px){main{margin:28px auto}.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}.panel{padding:18px}}
+  </style>
+</head>
+<body>
+<main>
+  <div class="top"><div class="brand"><span class="mark">L</span><span>LDCoin</span></div><span class="status" id="status"><i class="dot"></i>Проверяем сервис…</span></div>
+  <section class="panel">
+    <div class="eyebrow">SERVICE OVERVIEW</div>
+    <h1>Панель состояния LDCoin</h1>
+    <p>Страница состояния сервиса и статистики. Игровое приложение открывается отдельно, чтобы корневая ссылка не подменялась Mini App.</p>
+    <div class="grid">
+      <div class="metric"><span>Backend</span><strong id="backend">Проверка…</strong></div>
+      <div class="metric"><span>База данных</span><strong id="database">Проверка…</strong></div>
+      <div class="metric"><span>Telegram webhook</span><strong id="webhook">На сервере</strong></div>
+    </div>
+    <div class="actions"><a href="/app">Открыть LDCoin</a><a class="secondary" href="/docs">API документация</a></div>
+    <div id="details">Проверка выполняется автоматически.</div>
+  </section>
+  <section class="panel" id="owner-panel" hidden>
+    <div class="eyebrow">OWNER ANALYTICS</div><h2>Использование LDCoin</h2>
+    <div class="grid">
+      <div class="metric"><span>Всего пользователей</span><strong id="users">—</strong></div>
+      <div class="metric"><span>Активных за сутки</span><strong id="active">—</strong></div>
+      <div class="metric"><span>Действий за сутки</span><strong id="events">—</strong></div>
+    </div>
+    <p style="margin-top:22px">Активность за последние 7 дней</p><div class="chart" id="chart"></div>
+  </section>
+</main>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+(async()=>{
+ const status=document.getElementById('status');
+ try{
+  const r=await fetch('/health',{cache:'no-store'});const d=await r.json();
+  document.getElementById('backend').textContent=r.ok?'Работает':'Ошибка';
+  document.getElementById('database').textContent=d.database==='ok'?'Подключена':'Недоступна';
+  status.innerHTML='<i class="dot"></i>'+(r.ok?'Сервис работает':'Есть проблема');
+  if(!r.ok)status.style.cssText='background:#fae9eb;color:#b64e58';
+  document.getElementById('details').textContent='Проверено: '+new Date().toLocaleString('ru-RU');
+ }catch(e){document.getElementById('backend').textContent='Недоступен';document.getElementById('database').textContent='Нет связи';status.textContent='Сервис недоступен';status.style.cssText='background:#fae9eb;color:#b64e58';}
+ const initData=window.Telegram?.WebApp?.initData||'';
+ if(initData){
+  try{
+   const r=await fetch('/api/admin/stats',{headers:{'X-Telegram-Init-Data':initData},cache:'no-store'});
+   if(r.ok){const s=await r.json();document.getElementById('owner-panel').hidden=false;
+    document.getElementById('users').textContent=s.total_users;document.getElementById('active').textContent=s.active_today;document.getElementById('events').textContent=s.events_today;
+    const max=Math.max(1,...s.daily_events.map(x=>x.count));document.getElementById('chart').innerHTML=s.daily_events.map(x=>'<div class="bar" style="height:'+Math.max(3,x.count/max*100)+'%"><small>'+x.date.slice(5)+'</small></div>').join('');
+   }
+  }catch(e){}
+ }
+})();
+</script>
+</body>
+</html>
