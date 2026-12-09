@@ -6,9 +6,12 @@ from app.bot import (
     SEASONS,
     callback_owner_check,
     callback_payload,
+    public_app_url,
     season_for_month,
     seasonal_message,
+    MINI_APP_BUILD,
 )
+from app.config import settings
 
 
 
@@ -50,3 +53,20 @@ def test_callback_owner_check_keeps_frozen_callback_query_unchanged():
     assert asyncio.run(callback_owner_check(callback)) is True
     assert callback.data == "admin:home|u123456"
     assert callback_payload(callback.data) == "admin:home"
+
+
+
+def test_public_app_url_uses_current_render_service_when_webapp_url_is_stale(monkeypatch):
+    monkeypatch.setattr(settings, "webapp_url", "https://old-service.onrender.com")
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://current-service.onrender.com")
+
+    assert public_app_url() == (
+        f"https://current-service.onrender.com/app/?v={MINI_APP_BUILD}"
+    )
+
+
+def test_public_app_url_preserves_a_custom_https_domain(monkeypatch):
+    monkeypatch.setattr(settings, "webapp_url", "https://coins.example.com")
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://service.onrender.com")
+
+    assert public_app_url() == f"https://coins.example.com/app/?v={MINI_APP_BUILD}"
