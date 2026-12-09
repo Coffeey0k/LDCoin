@@ -12,6 +12,7 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
+    ReplyKeyboardRemove,
     WebAppInfo,
 )
 
@@ -26,29 +27,21 @@ dp = Dispatcher()
 SEASONS = {
     "winter": {
         "months": (12, 1, 2),
-        "label": "ЗИМНИЙ СЕЗОН",
-        "icon": "❄️",
         "ornament": "✧ ───── ❄ ───── ✧",
         "footer": "Пусть удача согревает даже в самые холодные дни.",
     },
     "spring": {
         "months": (3, 4, 5),
-        "label": "ВЕСЕННИЙ СЕЗОН",
-        "icon": "🌷",
         "ornament": "✿ ───── ❀ ───── ✿",
         "footer": "Время новых начинаний и приятных открытий.",
     },
     "summer": {
         "months": (6, 7, 8),
-        "label": "ЛЕТНИЙ СЕЗОН",
-        "icon": "☀️",
         "ornament": "☼ ───── ✦ ───── ☼",
         "footer": "Пусть лето будет ярким, а награды — щедрыми.",
     },
     "autumn": {
         "months": (9, 10, 11),
-        "label": "ОСЕННИЙ СЕЗОН",
-        "icon": "🍂",
         "ornament": "🍁 ───── ✧ ───── 🍁",
         "footer": "Собирай плоды своих усилий и копи достижения.",
     },
@@ -68,8 +61,6 @@ def seasonal_message(title: str, body: str, month: int | None = None) -> str:
     """Apply the current season's visual message frame."""
     season = season_for_month(month)
     return (
-        f"{season['ornament']}\n"
-        f"{season['icon']}  {season['label']}  {season['icon']}\n"
         f"{season['ornament']}\n\n"
         f"{title}\n\n"
         f"{body}\n\n"
@@ -129,6 +120,8 @@ async def start(message: Message):
         user = load_user(message, db)
         db.commit()
         name = user.first_name or "пользователь"
+        # Remove the persistent keyboard left by older bot versions.
+        await message.answer("Меню обновлено.", reply_markup=ReplyKeyboardRemove())
         await message.answer(
             seasonal_message(
                 f"Добро пожаловать в LDCoin 2.0, {name}!",
