@@ -164,7 +164,22 @@ async def start(message: Message):
         )
 
 
-@dp.message(Command("help"), F.chat.type == "private")
+@dp.message(CommandStart(), F.chat.type.in_({"group", "supergroup"}))
+async def group_start(message: Message):
+    if not message.from_user:
+        return
+    with SessionLocal() as db:
+        user = load_user(message, db)
+        db.commit()
+        body = (f"Привет, {user.first_name}! Твой личный баланс общий для бота и Mini App.\n"
+                "Команды прямо в группе:\n/balance — баланс\n/bank — награда банка\n"
+                "/work — зарплата\n/profile — профиль\n/top — рейтинг\n"
+                "/games — игры\n/catalog — каталог\n"
+                "Переводы и личные настройки доступны в личном чате с ботом.")
+        await message.answer(seasonal_message("🏝 LDCoin в этой группе", body), reply_markup=menu(user.telegram_id))
+
+
+@dp.message(Command("help"))
 async def help_command(message: Message):
     await message.answer(
         seasonal_message(
@@ -180,8 +195,8 @@ async def help_command(message: Message):
     )
 
 
-@dp.message(Command("bank"), F.chat.type == "private")
-@dp.message(F.text.casefold() == "банк", F.chat.type == "private")
+@dp.message(Command("bank"))
+@dp.message(F.text.casefold() == "банк")
 async def bank(message: Message):
     with SessionLocal() as db:
         user = load_user(message, db)
@@ -195,8 +210,8 @@ async def bank(message: Message):
             await message.answer(seasonal_message("Банк пока недоступен", str(exc)), reply_markup=menu(user.telegram_id))
 
 
-@dp.message(Command("balance"), F.chat.type == "private")
-@dp.message(F.text.casefold() == "баланс", F.chat.type == "private")
+@dp.message(Command("balance"))
+@dp.message(F.text.casefold() == "баланс")
 async def balance(message: Message):
     with SessionLocal() as db:
         user = load_user(message, db)
@@ -205,8 +220,8 @@ async def balance(message: Message):
         await message.answer(seasonal_message("💜 Кошелёк", body), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
-@dp.message(Command("work"), F.chat.type == "private")
-@dp.message(F.text.casefold() == "работать", F.chat.type == "private")
+@dp.message(Command("work"))
+@dp.message(F.text.casefold() == "работать")
 async def work(message: Message):
     with SessionLocal() as db:
         user = load_user(message, db)
@@ -222,8 +237,8 @@ async def work(message: Message):
             await message.answer(seasonal_message("Смена пока недоступна", str(exc)), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
-@dp.message(Command("profile"), F.chat.type == "private")
-@dp.message(F.text.casefold() == "профиль", F.chat.type == "private")
+@dp.message(Command("profile"))
+@dp.message(F.text.casefold() == "профиль")
 async def profile(message: Message):
     with SessionLocal() as db:
         user = load_user(message, db)
@@ -565,8 +580,8 @@ async def transfer_command(message: Message):
             await message.answer(seasonal_message("Перевод не выполнен", str(exc)), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
-@dp.message(Command("top"), F.chat.type == "private")
-@dp.message(F.text.casefold() == "топ", F.chat.type == "private")
+@dp.message(Command("top"))
+@dp.message(F.text.casefold() == "топ")
 async def top_players(message: Message):
     with SessionLocal() as db:
         rows = db.execute(select(User, Wallet.balance).join(Wallet, Wallet.user_id == User.id)
@@ -580,14 +595,14 @@ async def top_players(message: Message):
         await message.answer(seasonal_message("🏆 Топ игроков", "\n".join(lines) or "Пока нет игроков."), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
-@dp.message(Command("games"), F.chat.type == "private")
-@dp.message(F.text.casefold() == "игры", F.chat.type == "private")
+@dp.message(Command("games"))
+@dp.message(F.text.casefold() == "игры")
 async def games_command(message: Message):
     await message.answer(seasonal_message("🎮 Игры LDCoin", "Выбери игру. Каждая игра доступна раз в час."), reply_markup=game_menu(message.from_user.id if message.from_user else None))
 
 
-@dp.message(Command("catalog"), F.chat.type == "private")
-@dp.message(F.text.casefold() == "каталог", F.chat.type == "private")
+@dp.message(Command("catalog"))
+@dp.message(F.text.casefold() == "каталог")
 async def catalog_command(message: Message):
     await message.answer(seasonal_message("📦 Каталог LDCoin", "Выбери яйцо, чтобы купить и открыть его прямо здесь."), reply_markup=back_keyboard(egg_menu(), message.from_user.id if message.from_user else None))
 
