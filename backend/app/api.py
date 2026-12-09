@@ -92,6 +92,8 @@ def select_job(body: JobBody, user: User = Depends(current_user), db: Session = 
     if not state:
         state = WorkState(user_id=user.id)
         db.add(state)
+    if state.switch_available_at and state.switch_available_at > __import__("datetime").datetime.now(__import__("datetime").timezone.utc):
+        raise HTTPException(400, "Смена профессии будет доступна после окончания периода ожидания.")
     if not state.job_key:
         if user.wallet.balance < 1000:
             raise HTTPException(400, "Для устройства нужно 1 000 LD")
