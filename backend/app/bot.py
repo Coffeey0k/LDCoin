@@ -447,13 +447,13 @@ async def top_players(message: Message):
 @dp.message(Command("games"), F.chat.type == "private")
 @dp.message(F.text.casefold() == "игры", F.chat.type == "private")
 async def games_command(message: Message):
-    await message.answer(seasonal_message("🎮 Игры LDCoin", "Открой Mini App, чтобы сыграть в слот, кубик, монетку, дартс или угадай число. Игры дают небольшие награды без ставок и потери монет."), reply_markup=menu())
+    await message.answer(seasonal_message("🎮 Игры LDCoin", "Выбери игру. Каждая игра доступна раз в час."), reply_markup=game_menu())
 
 
 @dp.message(Command("catalog"), F.chat.type == "private")
 @dp.message(F.text.casefold() == "каталог", F.chat.type == "private")
 async def catalog_command(message: Message):
-    await message.answer(seasonal_message("📦 Каталог LDCoin", "Яйца, питомцы и товары доступны в разделе «Каталог» Mini App."), reply_markup=menu())
+    await message.answer(seasonal_message("📦 Каталог LDCoin", "Выбери яйцо, чтобы купить и открыть его прямо здесь."), reply_markup=egg_menu())
 
 
 
@@ -462,10 +462,74 @@ async def admin_panel(message: Message):
     if not message.from_user or not is_admin_id(message.from_user.id):
         await message.answer("Эта панель доступна только владельцу и администраторам.")
         return
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="⚙ Открыть админ-панель", web_app=WebAppInfo(url=public_app_url() + "?section=admin"))
-    ]])
-    await message.answer(seasonal_message("⚙ Админ-панель", "Управление балансами, каталогом, пользователями и статистикой."), reply_markup=keyboard)
+    await message.answer(seasonal_message("⚙ Админ-панель", "Команды:\n/give ID сумма — выдать монеты\n/take ID сумма — снять монеты\n/setbalance ID сумма — установить баланс\n/user ID — посмотреть пользователя\n/ban ID и /unban ID — блокировка\n/stats — статистика"), reply_markup=menu())
+
+
+@dp.message(Command("give"), F.chat.type == "private")
+@dp.message(Command("take"), F.chat.type == "private")
+@dp.message(Command("setbalance"), F.chat.type == "private")
+async def admin_balance_command(message: Message):
+    if not message.from_user or not is_admin_id(message.from_user.id):
+        await message.answer("Недостаточно прав.")
+        return
+    parts=(message.text or "").split()
+    if len(parts)!=3 or not parts[1].isdigit() or not parts[2].isdigit():
+        await message.answer("Формат: /give ID сумма, /take ID сумма или /setbalance ID сумма")
+        return
+    target_id,amount=int(parts[1]),int(parts[2])
+    if amount>1_000_000_000:
+        await message.answer("Слишком большая сумма."); return
+    with SessionLocal() as db:
+        target=db.scalar(select(User).where(User.telegram_id==target_id))
+        if not target:
+            await message.answer("Пользователь не найден."); return
+        try:
+            if parts[0].startswith("/give"):
+                credit(db,target,amount,"Выдано администратором","admin_credit")
+            elif parts[0].startswith("/take"):
+                system=ensure_system_wallet(db)
+                post_transaction(db,"admin_debit",[(target.wallet,-amount),(system,amount)],message.from_user.id,"Снято администратором")
+            else:
+                delta=amount-target.wallet.balance
+                if delta>0: credit(db,target,delta,"Установка баланса администратором","admin_balance")
+                elif delta<0:
+                    system=ensure_system_wallet(db)
+                    post_transaction(db,"admin_balance",[(target.wallet,delta),(system,-delta)],message.from_user.id,"Установка баланса администратором")
+            db.commit()
+            await message.answer(f"Баланс обновлён: {target.wallet.balance:,} LDCoin".replace(","," "))
+        except ValueError as exc:
+            db.rollback(); await message.answer(str(exc))
+
+
+@dp.message(Command("user"), F.chat.type == "private")
+async def admin_user_command(message: Message):
+    if not message.from_user or not is_admin_id(message.from_user.id):
+        await message.answer("Недостаточно прав."); return
+    parts=(message.text or "").split()
+    if len(parts)!=2 or not parts[1].isdigit():
+        await message.answer("Формат: /user TELEGRAM_ID"); return
+    with SessionLocal() as db:
+        target=db.scalar(select(User).where(User.telegram_id==int(parts[1])))
+        if not target:
+            await message.answer("Пользователь не найден."); return
+        await message.answer(f"ID: {target.telegram_id}\nUsername: @{target.username or '—'}\nБаланс: {target.wallet.balance:,} LDCoin\nСтатус: {target.status}".replace(","," "))
+
+
+@dp.message(Command("ban"), F.chat.type == "private")
+@dp.message(Command("unban"), F.chat.type == "private")
+async def admin_user_status(message: Message):
+    if not message.from_user or not is_admin_id(message.from_user.id):
+        await message.answer("Недостаточно прав."); return
+    parts=(message.text or "").split()
+    if len(parts)!=2 or not parts[1].isdigit():
+        await message.answer("Формат: /ban ID или /unban ID"); return
+    with SessionLocal() as db:
+        target=db.scalar(select(User).where(User.telegram_id==int(parts[1])))
+        if not target:
+            await message.answer("Пользователь не найден."); return
+        target.status="banned" if parts[0].startswith("/ban") else "active"
+        db.commit()
+        await message.answer("Статус обновлён: "+target.status)
 
 
 @dp.message(Command("stats"), F.chat.type == "private")
