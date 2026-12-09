@@ -151,7 +151,7 @@ async function showAdmin() {
     '<div class="stats-grid">'+card("Всего пользователей",s.total_users,"Зарегистрировано")+card("Активных за сутки",s.active_today,"Уникальные пользователи")+card("Действий за сутки",s.events_today,"События")+'</div>'+
     '<article class="stat-card chart-card"><span>Активность за 7 дней</span><div class="chart">'+bars+'</div></article>'+
     '<div class="section-head"><h2>💰 Управление балансом</h2></div>'+
-    '<form id="admin-balance-form" class="actions"><input id="admin-tg" type="number" placeholder="Telegram ID" required><input id="admin-amount" type="number" min="1" placeholder="Количество LDCoin" required><select id="admin-op"><option value="credit">➕ Выдать</option><option value="debit">➖ Забрать</option></select><button class="action primary" type="submit">Выполнить</button></form>'+
+    '<form id="admin-balance-form" class="actions"><input id="admin-tg" type="number" placeholder="Telegram ID" required><input id="admin-amount" type="number" min="1" placeholder="Количество LDCoin" required><select id="admin-op"><option value="credit">➕ Выдать</option><option value="debit">➖ Забрать</option><option value="set">🔄 Установить баланс</option></select><button class="action primary" type="submit">Выполнить</button></form>'+
     '<div class="section-head"><h2>🛍️ Добавить товар</h2></div>'+
     '<form id="admin-item-form" class="actions"><input id="item-key" placeholder="Ключ товара" required><input id="item-name" placeholder="Название" required><input id="item-category" placeholder="Категория" value="item"><input id="item-price" type="number" min="0" placeholder="Цена" required><button class="action primary" type="submit">Добавить в каталог</button></form>'+
     '<div class="section-head"><h2>👥 Пользователи</h2></div><div class="stats-grid">'+users.map(u=>'<article class="stat-card"><strong>'+(u.username?'@'+esc(u.username):esc(u.name))+'</strong><span>ID: '+u.telegram_id+'</span><small>'+Number(u.balance).toLocaleString("ru-RU")+' 🪙 · '+esc(u.status)+'</small><button class="action" data-action="user-balance" data-id="'+u.telegram_id+'">Посмотреть баланс</button><button class="action" data-action="user-status" data-id="'+u.telegram_id+'" data-status="'+esc(u.status)+'">'+(u.status==="active"?"Заблокировать":"Разблокировать")+'</button></article>').join("")+'</div>'+
@@ -178,6 +178,10 @@ $("content").addEventListener("click", async e => {
     else if (action === "product-edit") { const name=prompt("Новое название товара",button.dataset.name); if(name===null)return; const price=Number(prompt("Новая цена",button.dataset.price)); if(!Number.isFinite(price)||price<0)return; await api("/admin/catalog/"+encodeURIComponent(button.dataset.key),{method:"PUT",body:JSON.stringify({item_key:button.dataset.key,name,category:button.dataset.category,price,active:true})}); notice("Товар обновлён.","success"); await showAdmin(); }
     else if (action === "product-delete") { if(!confirm("Убрать товар из каталога?"))return; await api("/admin/catalog/"+encodeURIComponent(button.dataset.key),{method:"DELETE"}); notice("Товар удалён из каталога.","success"); await showAdmin(); }
     else if (action === "user-status") { const banned=button.dataset.status!=="active"; await api("/admin/"+(banned?"unban/":"ban/")+button.dataset.id,{method:"POST"}); notice(banned?"Пользователь разблокирован.":"Пользователь заблокирован.","success"); await showAdmin(); }
+    else if (action === "user-balance") { const r=await api("/admin/users/"+button.dataset.id); notice((r.username?"@"+r.username:r.name)+" · "+Number(r.balance).toLocaleString("ru-RU")+" LDCoin · "+r.status,"success"); }
+    else if (action === "user-status") { const banned=button.dataset.status!=="active"; await api("/admin/"+(banned?"unban/":"ban/")+button.dataset.id,{method:"POST"}); notice(banned?"Пользователь разблокирован.":"Пользователь заблокирован.","success"); await showAdmin(); }
+    else if (action === "product-edit") { const name=prompt("Новое название товара",button.dataset.name); if(name===null)return; const price=Number(prompt("Новая цена",button.dataset.price)); if(!Number.isFinite(price)||price<0)return; await api("/admin/catalog/"+encodeURIComponent(button.dataset.key),{method:"PUT",body:JSON.stringify({item_key:button.dataset.key,name,category:button.dataset.category,price,active:true})}); notice("Товар обновлён.","success"); await showAdmin(); }
+    else if (action === "product-delete") { if(!confirm("Убрать товар из каталога?"))return; await api("/admin/catalog/"+encodeURIComponent(button.dataset.key),{method:"DELETE"}); notice("Товар удалён из каталога.","success"); await showAdmin(); }
     else if (action === "game-play") { const game=button.dataset.game; const body={game}; if(game==="guess"){const guess=Number(prompt("Угадай число от 1 до 6")); if(!Number.isInteger(guess)||guess<1||guess>6)return; body.guess=guess;} const r=await api("/games/play",{method:"POST",body:JSON.stringify(body)}); notice(r.result+" · награда: "+r.reward+" LDCoin","success"); await openSection("games"); }
     else if (action === "friend-accept") { await api("/friends/"+encodeURIComponent(button.dataset.id)+"/accept",{method:"POST"}); notice("Заявка принята.","success"); await openSection("friends"); }
     else if (action === "notification-read") { await api("/notifications/"+encodeURIComponent(button.dataset.id)+"/read",{method:"POST"}); await openSection("notifications"); }
@@ -195,6 +199,15 @@ $("content").addEventListener("submit", async e => {
     } else if (e.target.id === "admin-balance-form") {
       const payload={telegram_id:Number($("admin-tg").value),amount:Number($("admin-amount").value),reason:"Изменение баланса администратором"};
       await api("/admin/"+$("admin-op").value,{method:"POST",body:JSON.stringify(payload)});
+      notice("Баланс обновлён.","success"); await showAdmin();
+    } else if (e.target.id === "admin-item-form") {
+      const payload={item_key:$("item-key").value,name:$("item-name").value,category:$("item-category").value,price:Number($("item-price").value),active:true};
+      await api("/admin/catalog",{method:"POST",body:JSON.stringify(payload)});
+      notice("Товар добавлен.","success"); await showAdmin();
+    } else if (e.target.id === "admin-balance-form") {
+      const telegram_id=Number($("admin-tg").value), amount=Number($("admin-amount").value), op=$("admin-op").value;
+      const payload=op==="set"?{telegram_id,balance:amount}:{telegram_id,amount,reason:"Изменение баланса администратором"};
+      await api(op==="set"?"/admin/balance":"/admin/"+op,{method:op==="set"?"PUT":"POST",body:JSON.stringify(payload)});
       notice("Баланс обновлён.","success"); await showAdmin();
     } else if (e.target.id === "admin-item-form") {
       const payload={item_key:$("item-key").value,name:$("item-name").value,category:$("item-category").value,price:Number($("item-price").value),active:true};
