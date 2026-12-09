@@ -12,6 +12,9 @@ router = APIRouter(prefix="/api")
 def current_user(x_telegram_init_data: str = Header(default=""), db: Session = Depends(get_db)):
     tg = verify_init_data(x_telegram_init_data)
     user = get_or_create_user(db, tg)
+    if user.status != "active":
+        db.rollback()
+        raise HTTPException(403, "Доступ к LDCoin для этого аккаунта ограничен.")
     db.commit()
     db.refresh(user)
     return user
@@ -37,6 +40,10 @@ class OwnerCreditBody(BaseModel):
 def require_admin(user: User):
     if not is_admin_id(user.telegram_id):
         raise HTTPException(403, "Доступ только владельцу или администратору")
+
+def require_owner(user: User):
+    # Balance and economy administration is available to configured admins and the owner.
+    require_admin(user)
 
 @router.get("/health")
 def health():
