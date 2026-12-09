@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from . import models  # noqa: F401 - register all ORM models for Alembic
 from .api import router
+from .economy_api import router as economy_router
 from .bot import dp, configure_webhook, webhook_secret
 from .config import settings
 from .db import engine
@@ -46,6 +47,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="LDCoin 2.0 API", version="2.1.0", lifespan=lifespan)
 app.include_router(router)
+app.include_router(economy_router)
 
 
 @app.get("/health")
