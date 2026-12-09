@@ -306,7 +306,7 @@ async def native_navigation(callback: CallbackQuery):
             lines=[f"{['🥇','🥈','🥉'][i] if i<3 else str(i+1)+'.'} {('@'+u.username) if u.username else u.first_name} — {balance:,} 🪙".replace(","," ") for i,(u,balance) in enumerate(rows)]
             await callback.message.answer(seasonal_message("🏝 Paradise Reef",f"Баланс: {user.wallet.balance:,} LDCoin\n\n🏆 Топ игроков\n"+("\n".join(lines) or "Пока нет игроков.")),reply_markup=menu(callback.from_user.id))
         elif section=="games":
-            await callback.message.answer(seasonal_message("🎮 Игры","Выбери игру. У каждой игры отдельное ограничение на повторный запуск — один час."),reply_markup=back_keyboard(game_menu(), user.telegram_id))
+            await callback.message.answer(seasonal_message("🎮 Игры","Выбери игру. У каждой игры отдельное ограничение на повторный запуск — один час."),reply_markup=back_keyboard(game_menu(user.telegram_id), user.telegram_id))
         elif section=="catalog":
             items=db.scalars(select(ShopItem).where(ShopItem.active.is_(True)).order_by(ShopItem.price.asc())).all()
             rows=[[InlineKeyboardButton(text=f"{item.name} · {item.price:,} 🪙".replace(","," "),callback_data="shop:"+item.item_key)] for item in items]
@@ -559,10 +559,10 @@ async def transfer_command(message: Message):
         try:
             transfer(db, sender, recipient, int(parts[2]))
             db.commit()
-            await message.answer(seasonal_message("💸 Перевод выполнен", f"Отправлено: {int(parts[2]):,} LDCoin.\nТекущий баланс: {sender.wallet.balance:,} LDCoin.".replace(",", " ")), reply_markup=menu(callback.from_user.id))
+            await message.answer(seasonal_message("💸 Перевод выполнен", f"Отправлено: {int(parts[2]):,} LDCoin.\nТекущий баланс: {sender.wallet.balance:,} LDCoin.".replace(",", " ")), reply_markup=menu(message.from_user.id if message.from_user else None))
         except ValueError as exc:
             db.rollback()
-            await message.answer(seasonal_message("Перевод не выполнен", str(exc)), reply_markup=menu(callback.from_user.id))
+            await message.answer(seasonal_message("Перевод не выполнен", str(exc)), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(Command("top"), F.chat.type == "private")
@@ -577,7 +577,7 @@ async def top_players(message: Message):
             label = "@" + member.username if member.username else (member.first_name or "Игрок")
             place = medals[index-1] if index <= 3 else str(index) + "."
             lines.append(f"{place} {label} — {balance_value:,} 🪙".replace(",", " "))
-        await message.answer(seasonal_message("🏆 Топ игроков", "\n".join(lines) or "Пока нет игроков."), reply_markup=menu(callback.from_user.id))
+        await message.answer(seasonal_message("🏆 Топ игроков", "\n".join(lines) or "Пока нет игроков."), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(Command("games"), F.chat.type == "private")
@@ -731,7 +731,7 @@ async def stats(message: Message):
             f"Действий за сутки: {data['events_today']}\n"
             f"Панель: {public_base_url()}/"
         )
-        await message.answer(seasonal_message("📊 LDCoin — статистика", body), reply_markup=menu(callback.from_user.id))
+        await message.answer(seasonal_message("📊 LDCoin — статистика", body), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(F.chat.type == "private")
@@ -742,7 +742,7 @@ async def unknown_message(message: Message):
         body = "Пока не распознал сообщение. Используй кнопки под сообщением или /help."
     else:
         return
-    await message.answer(seasonal_message("Неизвестное действие", body), reply_markup=menu(callback.from_user.id))
+    await message.answer(seasonal_message("Неизвестное действие", body), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.errors()
