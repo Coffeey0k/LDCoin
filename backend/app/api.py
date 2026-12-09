@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import get_db
 from .models import User, WorkState, Pet, InventoryItem, ShopItem, MarketListing, Friendship, Quest, Notification, UserSettings
-from .services import verify_init_data, get_or_create_user, log_event, claim_bank, claim_work, transfer, get_stats, JOBS, credit, ensure_system_wallet, post_transaction
+from .services import verify_init_data, get_or_create_user, log_event, claim_bank, claim_work, transfer, get_stats, JOBS, credit, ensure_system_wallet, post_transaction, is_admin_id
 
 router = APIRouter(prefix="/api")
 
@@ -34,9 +34,9 @@ class OwnerCreditBody(BaseModel):
     amount: int = Field(gt=0, le=10000000)
     reason: str = Field(min_length=3, max_length=200)
 
-def require_owner(user: User):
-    if not settings.owner_id or user.telegram_id != settings.owner_id:
-        raise HTTPException(403, "Доступ только владельцу")
+def require_admin(user: User):
+    if not is_admin_id(user.telegram_id):
+        raise HTTPException(403, "Доступ только владельцу или администратору")
 
 @router.get("/health")
 def health():
@@ -53,7 +53,7 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
             "xp": user.profile.xp, "job": state.job_key if state else None,
             "job_level": state.level if state else 1, "streak": state.streak if state else 0,
             "pets": len(pets), "active_pets": sum(p.active for p in pets),
-            "is_owner": bool(settings.owner_id and user.telegram_id == settings.owner_id)}
+            "is_owner": bool(settings.owner_id and user.telegram_id == settings.owner_id), "is_admin": is_admin_id(user.telegram_id)}
 
 @router.post("/bank")
 def bank(user: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -73,12 +73,14 @@ def work(user: User = Depends(current_user), db: Session = Depends(get_db)):
 
 @router.get("/jobs")
 def jobs(user: User = Depends(current_user)):
-    return [{"key": k, **v} for k, v in JOBS.items()]
+    return [{"key": k, **v} for k, v in JOBS.items() if not v.get("admin_only") or is_admin_id(user.telegram_id)]
 
 @router.post("/jobs/select")
 def select_job(body: JobBody, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if body.job_key not in JOBS:
         raise HTTPException(404, "Профессия не найдена")
+    if JOBS[body.job_key].get("admin_only") and not is_admin_id(user.telegram_id):
+        raise HTTPException(403, "Эта профессия доступна только администраторам.")
     state = db.get(WorkState, user.id)
     if not state:
         state = WorkState(user_id=user.id)
@@ -237,7 +239,7 @@ def mark_notification_read(notification_id: str, user: User = Depends(current_us
 
 @router.get("/admin/stats")
 def admin_stats(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    require_owner(user)
+    require_admin(user)
     log_event(db, user.id, "owner_stats_view")
     db.commit()
     return get_stats(db)
