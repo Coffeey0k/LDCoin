@@ -197,14 +197,6 @@ $("content").addEventListener("submit", async e => {
       const r=await api("/transfers",{method:"POST",body:JSON.stringify({recipient_telegram_id:Number($("recipient").value),amount:Number($("amount").value)})});
       notice("Перевод выполнен. Остаток: "+Number(r.balance).toLocaleString("ru-RU")+" LD","success"); await home();
     } else if (e.target.id === "admin-balance-form") {
-      const payload={telegram_id:Number($("admin-tg").value),amount:Number($("admin-amount").value),reason:"Изменение баланса администратором"};
-      await api("/admin/"+$("admin-op").value,{method:"POST",body:JSON.stringify(payload)});
-      notice("Баланс обновлён.","success"); await showAdmin();
-    } else if (e.target.id === "admin-item-form") {
-      const payload={item_key:$("item-key").value,name:$("item-name").value,category:$("item-category").value,price:Number($("item-price").value),active:true};
-      await api("/admin/catalog",{method:"POST",body:JSON.stringify(payload)});
-      notice("Товар добавлен.","success"); await showAdmin();
-    } else if (e.target.id === "admin-balance-form") {
       const telegram_id=Number($("admin-tg").value), amount=Number($("admin-amount").value), op=$("admin-op").value;
       const payload=op==="set"?{telegram_id,balance:amount}:{telegram_id,amount,reason:"Изменение баланса администратором"};
       await api(op==="set"?"/admin/balance":"/admin/"+op,{method:op==="set"?"PUT":"POST",body:JSON.stringify(payload)});
