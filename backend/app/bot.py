@@ -98,6 +98,7 @@ def menu(user_id: int | None = None):
         [InlineKeyboardButton(text="👤 Профиль", callback_data="nav:profile"),
          InlineKeyboardButton(text="💼 Работа", callback_data="nav:jobs")],
     ]
+    rows.append([InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")])
     if user_id is not None and is_admin_id(user_id):
         rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", callback_data="admin:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -197,7 +198,7 @@ async def balance(message: Message):
         user = load_user(message, db)
         db.commit()
         body = f"Твой баланс: {user.wallet.balance:,} LD Coin".replace(",", " ")
-        await message.answer(seasonal_message("💜 Кошелёк", body), reply_markup=menu())
+        await message.answer(seasonal_message("💜 Кошелёк", body), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(Command("work"), F.chat.type == "private")
@@ -210,7 +211,7 @@ async def work(message: Message):
             db.commit()
             await message.answer(
                 seasonal_message("💼 Рабочая смена завершена", f"Получено: {amount:,} LD Coin".replace(",", " ")),
-                reply_markup=menu(),
+                reply_markup=menu(message.from_user.id if message.from_user else None),
             )
         except ValueError as exc:
             db.rollback()
@@ -510,8 +511,9 @@ async def admin_menu_callback(callback: CallbackQuery):
         [InlineKeyboardButton(text="👥 Пользователи", callback_data="admin:users"), InlineKeyboardButton(text="📊 Статистика", callback_data="admin:stats")],
         [InlineKeyboardButton(text="🚫 Блокировка", callback_data="admin:ban")],
         [InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")],
+        [InlineKeyboardButton(text="⚙️ Главное меню админ-панели", callback_data="admin:home")],
     ])
-    await callback.message.answer(seasonal_message("⚙️ Админ-панель", "Выбери действие для управления LDCoin."), reply_markup=keyboard)
+    await callback.message.answer(seasonal_message("⚙️ Админ-панель", "Выбери действие для управления LDCoin."), reply_markup=back_keyboard(keyboard, callback.from_user.id))
 
 
 @dp.callback_query(F.data.startswith("admin:"))
@@ -536,7 +538,7 @@ async def admin_action_callback(callback: CallbackQuery):
         [InlineKeyboardButton(text="⬅️ Назад в админ-панель", callback_data="admin:home")],
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="nav:home")],
     ])
-    await callback.message.answer(seasonal_message("⚙️ Управление", instructions.get(action, "Выбери действие в админ-панели.")), reply_markup=keyboard)
+    await callback.message.answer(seasonal_message("⚙️ Управление", instructions.get(action, "Выбери действие в админ-панели.")), reply_markup=back_keyboard(keyboard, callback.from_user.id))
 
 @dp.message(Command("transfer"), F.chat.type == "private")
 async def transfer_command(message: Message):
