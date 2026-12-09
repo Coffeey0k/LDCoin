@@ -273,6 +273,141 @@ async def menu_callback(callback: CallbackQuery):
 
 
 
+
+@dp.callback_query(F.data.startswith("nav:"))
+async def native_navigation(callback: CallbackQuery):
+    section=(callback.data or "").split(":",1)[1]
+    await callback.answer()
+    if not callback.message: return
+    with SessionLocal() as db:
+        user=load_callback_user(callback,db)
+        if user.status!="active":
+            await callback.message.answer("Доступ к LDCoin ограничен.")
+            return
+        if section=="home":
+            rows=db.execute(select(User,Wallet.balance).join(Wallet,Wallet.user_id==User.id)
+                .where(User.status=="active").order_by(Wallet.balance.desc()).limit(10)).all()
+            lines=[f"{['🥇','🥈','🥉'][i] if i<3 else str(i+1)+'.'} {('@'+u.username) if u.username else u.first_name} — {balance:,} 🪙".replace(","," ") for i,(u,balance) in enumerate(rows)]
+            await callback.message.answer(seasonal_message("🏝 Paradise Reef",f"Баланс: {user.wallet.balance:,} LDCoin\n\n🏆 Топ игроков\n"+("\n".join(lines) or "Пока нет игроков.")),reply_markup=menu())
+        elif section=="games":
+            await callback.message.answer(seasonal_message("🎮 Игры","Выбери игру. У каждой игры отдельное ограничение на повторный запуск — один час."),reply_markup=game_menu())
+        elif section=="catalog":
+            await callback.message.answer(seasonal_message("📦 Каталог LDCoin","Выбери яйцо. Содержимое Проклятого яйца скрыто до покупки."),reply_markup=egg_menu())
+        elif section=="transfers":
+            await callback.message.answer("💸 Переводы\nФормат: /transfer TELEGRAM_ID СУММА\nЛимит одного перевода — 200 000 LDCoin.",reply_markup=menu())
+        elif section=="profile":
+            rank=(db.scalar(select(func.count(User.id)).join(Wallet,Wallet.user_id==User.id).where(Wallet.balance>user.wallet.balance,User.status=="active")) or 0)+1
+            games=db.scalar(select(func.count(UsageEvent.id)).where(UsageEvent.user_id==user.id,UsageEvent.event_type.like("game_%"))) or 0
+            items=db.scalars(select(InventoryItem).where(InventoryItem.user_id==user.id)).all()
+            pets=db.scalars(select(Pet).where(Pet.user_id==user.id)).all()
+            body=f"@{user.username or user.first_name}\n🪙 Баланс: {user.wallet.balance:,} LDCoin\n🏆 Место в топе: #{rank}\n🎮 Игр сыграно: {games}\n🐾 Питомцев: {len(pets)}\n🎁 Покупки: "+(", ".join(f"{x.name} ×{x.quantity}" for x in items) or "пока нет")
+            await callback.message.answer(seasonal_message("👤 Профиль",body.replace(","," ")),reply_markup=menu())
+        elif section=="jobs":
+            state=db.get(WorkState,user.id)
+            lines=[f"{key} — {job['name']}: {job['salary']:,} 🪙 / {job['cooldown']} ч" for key,job in JOBS.items() if not job.get("admin_only") or is_admin_id(user.telegram_id)]
+            keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=job["name"],callback_data="job:"+key)] for key,job in JOBS.items() if not job.get("admin_only") or is_admin_id(user.telegram_id)]+[[InlineKeyboardButton(text="💼 Работать",callback_data="menu:work"),InlineKeyboardButton(text="Уволиться",callback_data="job:quit")]])
+            active=f"Текущая профессия: {JOBS[state.job_key]['name']} · уровень {state.level}" if state and state.job_key in JOBS else "Профессия не выбрана."
+            await callback.message.answer(seasonal_message("💼 Профессии",active+"\n\n"+ "\n".join(lines)),reply_markup=keyboard)
+        db.commit()
+
+
+@dp.callback_query(F.data.startswith("game:"))
+async def native_game(callback: CallbackQuery):
+    game=(callback.data or "").split(":",1)[1]
+    await callback.answer()
+    if not callback.message: return
+    with SessionLocal() as db:
+        user=load_callback_user(callback,db)
+        since=utcnow()-timedelta(hours=1)
+        recent=db.scalar(select(func.count(UsageEvent.id)).where(UsageEvent.user_id==user.id,UsageEvent.event_type=="game_"+game,UsageEvent.created_at>=since)) or 0
+        if recent:
+            await callback.message.answer("Эта игра снова станет доступна через час.",reply_markup=game_menu())
+            return
+        roll=random.randint(1,6)
+        if game=="slot":
+            icons=["🍒","🍋","🍇","⭐"]; result=" ".join(random.choices(icons,k=3)); count=len(set(result.split())); reward=60 if count==1 else 25 if count==2 else 10
+        elif game=="dice":
+            result=f"🎲 Выпало: {roll}"; reward=10+roll*5
+        elif game=="coin":
+            result=random.choice(["Орёл","Решка"]); reward=20
+        elif game=="darts":
+            score=random.randint(1,10); result=f"🎯 Попадание: {score}/10"; reward=score*5
+        elif game=="guess":
+            result=f"Загаданное число: {roll}"; reward=100
+        else:
+            await callback.message.answer("Игра не найдена."); return
+        credit(db,user,reward,"Награда за игру: "+game,"game_reward")
+        log_event(db,user.id,"game_"+game,"telegram")
+        db.commit()
+        await callback.message.answer(seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu())
+
+
+@dp.callback_query(F.data.startswith("egg:"))
+async def native_egg_buy(callback: CallbackQuery):
+    key=(callback.data or "").split(":",1)[1]
+    eggs={
+      "ordinary":("🥚 Обычное яйцо",1000,[("🐹 Хомячок",70,"ordinary"),("🐰 Кролик",15,"uncommon"),("🐱 Котёнок",7,"rare"),("🦊 Лисёнок",6,"epic"),("🦄 Маленький единорог",2,"legendary")]),
+      "ocean":("🌊 Морское яйцо",30000,[("🐠 Рыбка",70,"ordinary"),("🐙 Осьминожек",15,"uncommon"),("🦀 Крабик",7,"rare"),("🐬 Дельфинёнок",6,"epic"),("🧜‍♀️ Морской котёнок",2,"legendary")]),
+      "tropical":("🌴 Тропическое яйцо",60000,[("🦜 Попугайчик",70,"ordinary"),("🦎 Ящерка",15,"uncommon"),("🐒 Обезьянка",7,"rare"),("🦩 Фламинго",6,"epic"),("🐆 Радужный леопард",2,"legendary")]),
+      "mystic":("🌙 Мистическое яйцо",150000,[("🐈 Лунный кот",70,"ordinary"),("🦋 Ночная бабочка",15,"uncommon"),("🐺 Серебряный волк",7,"rare"),("🦌 Лунный олень",6,"epic"),("🐉 Дракон бездны",2,"legendary")]),
+      "legendary":("💎 Легендарное яйцо",500000,[("🦊 Кристальный лис",70,"ordinary"),("🐺 Звёздный волк",15,"uncommon"),("🦄 Радужный единорог",7,"rare"),("🐉 Небесный дракон",6,"epic"),("🌌 Космический феникс",2,"legendary")]),
+      "divine":("👑 Божественное яйцо",1000000,[("🐈‍⬛ Тёмная луна",70,"ordinary"),("🦋 Звёздная бабочка",15,"uncommon"),("🦌 Небесный олень",7,"rare"),("🐉 Императорский дракон",6,"epic"),("❔ Неизвестный питомец",2,"legendary")]),
+      "cursed":("🥚 Проклятое яйцо",10000,[("🐈‍⬛ Кот без глаз",70,"ordinary"),("🦇 Кровавая летучая мышь",15,"uncommon"),("🕷️ Чёрная вдова",7,"rare"),("🐺 Оборотень",2,"legendary")]),
+    }
+    await callback.answer()
+    if key not in eggs or not callback.message: return
+    name,price,pets=eggs[key]
+    with SessionLocal() as db:
+        user=load_callback_user(callback,db)
+        if user.wallet.balance<price:
+            await callback.message.answer("Недостаточно LDCoin для покупки.")
+            return
+        try:
+            pet_name,_,rarity=random.choices(pets,weights=[p[1] for p in pets],k=1)[0]
+            system=ensure_system_wallet(db)
+            post_transaction(db,"egg_purchase",[(user.wallet,-price),(system,price)],user.id,"Покупка: "+name)
+            db.add(Pet(user_id=user.id,name=pet_name,rarity=rarity,active=False))
+            log_event(db,user.id,"egg_open","telegram")
+            db.commit()
+            await callback.message.answer(seasonal_message("🥚 Яйцо открыто!",f"Из {name} появился питомец: {pet_name}!\nСписано: {price:,} LDCoin".replace(",","")),reply_markup=menu())
+        except Exception as exc:
+            db.rollback()
+            await callback.message.answer("Не удалось открыть яйцо: "+str(exc))
+
+
+@dp.callback_query(F.data.startswith("job:"))
+async def native_job(callback: CallbackQuery):
+    key=(callback.data or "").split(":",1)[1]
+    await callback.answer()
+    if not callback.message: return
+    with SessionLocal() as db:
+        user=load_callback_user(callback,db)
+        state=db.get(WorkState,user.id)
+        if key=="quit":
+            if not state or not state.job_key:
+                await callback.message.answer("У тебя нет активной профессии."); return
+            state.job_key=None; state.streak=0; state.switch_available_at=utcnow()+timedelta(hours=12)
+            db.commit()
+            await callback.message.answer("Ты уволился. Сменить профессию можно через 12 часов.",reply_markup=menu())
+            return
+        if key not in JOBS or (JOBS[key].get("admin_only") and not is_admin_id(user.telegram_id)):
+            await callback.message.answer("Эта профессия недоступна."); return
+        if state and state.switch_available_at and state.switch_available_at>utcnow():
+            await callback.message.answer("Смена профессии пока недоступна."); return
+        if state and state.job_key and state.job_key!=key:
+            await callback.message.answer("Сначала уволься с текущей работы."); return
+        if not state:
+            state=WorkState(user_id=user.id); db.add(state)
+        if not state.job_key:
+            if user.wallet.balance<1000:
+                await callback.message.answer("Для устройства нужно 1 000 LDCoin."); return
+            system=ensure_system_wallet(db)
+            post_transaction(db,"job_entry",[(user.wallet,-1000),(system,1000)],user.id,"Устройство на работу")
+        state.job_key=key
+        db.commit()
+        await callback.message.answer("Профессия выбрана: "+JOBS[key]["name"],reply_markup=menu())
+
+
 @dp.message(Command("transfer"), F.chat.type == "private")
 async def transfer_command(message: Message):
     parts = (message.text or "").split()
