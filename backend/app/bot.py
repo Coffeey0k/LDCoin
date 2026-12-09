@@ -108,6 +108,7 @@ async def callback_owner_check(callback):
     if not owner.isdigit() or int(owner) != callback.from_user.id:
         await callback.answer('Это не твоё меню. Открой собственное командой /start.', show_alert=True)
         return False
+    callback.data = data.rsplit('|u', 1)[0]
     return True
 
 def menu(user_id: int | None = None):
@@ -351,7 +352,7 @@ async def native_navigation(callback: CallbackQuery):
         elif section=="catalog":
             items=db.scalars(select(ShopItem).where(ShopItem.active.is_(True)).order_by(ShopItem.price.asc())).all()
             rows=[[InlineKeyboardButton(text=f"{item.name} · {item.price:,} 🪙".replace(","," "),callback_data="shop:"+item.item_key)] for item in items]
-            rows += egg_menu().inline_keyboard
+            rows += egg_menu(user.telegram_id).inline_keyboard
             await callback.message.answer(seasonal_message("📦 Каталог LDCoin","Сначала обычные товары, ниже — яйца. Содержимое Проклятого яйца скрыто до покупки."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
         elif section=="transfers":
             await callback.message.answer("💸 Переводы\nФормат: /transfer TELEGRAM_ID СУММА\nЛимит одного перевода — 200 000 LDCoin.",reply_markup=menu(callback.from_user.id))
@@ -363,7 +364,7 @@ async def native_navigation(callback: CallbackQuery):
             body=f"@{user.username or user.first_name}\n🪙 Баланс: {user.wallet.balance:,} LDCoin\n🏆 Место в топе: #{rank}\n🎮 Игр сыграно: {games}\n🐾 Питомцев: {len(pets)}\n🎁 Покупки: "+(", ".join(f"{x.name} ×{x.quantity}" for x in items) or "пока нет")
             pet_rows=[[InlineKeyboardButton(text=("⏸ " if pet.active else "▶️ ")+pet.name,callback_data="pet:"+pet.id)] for pet in pets]
             keyboard=back_keyboard(InlineKeyboardMarkup(inline_keyboard=pet_rows), user.telegram_id)
-            await callback.message.answer(seasonal_message("👤 Профиль",body.replace(","," ")),reply_markup=keyboard)
+            await callback.message.answer(seasonal_message("👤 Профиль",body.replace(","," ")),reply_markup=bind_keyboard(keyboard, callback.from_user.id))
         elif section=="jobs":
             state=db.get(WorkState,user.id)
             lines=[f"{key} — {job['name']}: {job['salary']:,} 🪙 / {job['cooldown']} ч" for key,job in JOBS.items() if not job.get("admin_only") or is_admin_id(user.telegram_id)]
