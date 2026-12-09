@@ -286,6 +286,8 @@ async def profile(message: Message):
 
 @dp.callback_query(F.data.startswith("menu:"))
 async def menu_callback(callback: CallbackQuery):
+    if not await callback_owner_check(callback):
+        return
     action = (callback.data or "").partition(":")[2]
     await callback.answer()
     if not callback.message:
@@ -329,6 +331,8 @@ async def menu_callback(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("nav:"))
 async def native_navigation(callback: CallbackQuery):
+    if not await callback_owner_check(callback):
+        return
     section=(callback.data or "").split(":",1)[1]
     await callback.answer()
     if not callback.message: return
@@ -371,6 +375,8 @@ async def native_navigation(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("game:"))
 async def native_game(callback: CallbackQuery):
+    if not await callback_owner_check(callback):
+        return
     game=(callback.data or "").split(":",1)[1]
     await callback.answer()
     if not callback.message: return
