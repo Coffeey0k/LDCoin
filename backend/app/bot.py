@@ -102,13 +102,22 @@ def bind_keyboard(keyboard, user_id):
         rows.append(new_row)
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
-async def callback_owner_check(callback):
-    data = callback.data or ''
-    owner = data.rsplit('|u', 1)[-1] if '|u' in data else ''
+def callback_payload(data: str | None) -> str:
+    """Return callback action data without its per-user binding suffix."""
+    raw_data = data or ""
+    return raw_data.rsplit("|u", 1)[0] if "|u" in raw_data else raw_data
+
+
+async def callback_owner_check(callback: CallbackQuery):
+    data = callback.data or ""
+    owner = data.rsplit("|u", 1)[-1] if "|u" in data else ""
     if not owner.isdigit() or int(owner) != callback.from_user.id:
-        await callback.answer('Это не твоё меню. Открой собственное командой /start.', show_alert=True)
+        await callback.answer(
+            "Это не твоё меню. Открой собственное командой /start.",
+            show_alert=True,
+        )
         return False
-    callback.data = data.rsplit('|u', 1)[0]
+    # CallbackQuery is a frozen Pydantic model. Never assign to callback.data.
     return True
 
 def menu(user_id: int | None = None):
@@ -289,7 +298,7 @@ async def profile(message: Message):
 async def menu_callback(callback: CallbackQuery):
     if not await callback_owner_check(callback):
         return
-    action = (callback.data or "").partition(":")[2]
+    action = callback_payload(callback.data).partition(":")[2]
     await callback.answer()
     if not callback.message:
         return
@@ -334,7 +343,7 @@ async def menu_callback(callback: CallbackQuery):
 async def native_navigation(callback: CallbackQuery):
     if not await callback_owner_check(callback):
         return
-    section=(callback.data or "").split(":",1)[1]
+    section=callback_payload(callback.data).split(":",1)[1]
     await callback.answer()
     if not callback.message: return
     with SessionLocal() as db:
@@ -378,7 +387,7 @@ async def native_navigation(callback: CallbackQuery):
 async def native_game(callback: CallbackQuery):
     if not await callback_owner_check(callback):
         return
-    game=(callback.data or "").split(":",1)[1]
+    game=callback_payload(callback.data).split(":",1)[1]
     await callback.answer()
     if not callback.message: return
     with SessionLocal() as db:
@@ -419,7 +428,7 @@ async def native_game(callback: CallbackQuery):
 async def native_game_choice(callback: CallbackQuery):
     if not await callback_owner_check(callback):
         return
-    _,game,choice=(callback.data or "").split(":")
+    _,game,choice=callback_payload(callback.data).split(":")
     await callback.answer()
     if not callback.message: return
     with SessionLocal() as db:
@@ -447,7 +456,7 @@ async def native_game_choice(callback: CallbackQuery):
 async def native_egg_buy(callback: CallbackQuery):
     if not await callback_owner_check(callback):
         return
-    key=(callback.data or "").split(":",1)[1]
+    key=callback_payload(callback.data).split(":",1)[1]
     eggs={
       "ordinary":("🥚 Обычное яйцо",1000,[("🐹 Хомячок",70,"ordinary"),("🐰 Кролик",15,"uncommon"),("🐱 Котёнок",7,"rare"),("🦊 Лисёнок",6,"epic"),("🦄 Маленький единорог",2,"legendary")]),
       "ocean":("🌊 Морское яйцо",30000,[("🐠 Рыбка",70,"ordinary"),("🐙 Осьминожек",15,"uncommon"),("🦀 Крабик",7,"rare"),("🐬 Дельфинёнок",6,"epic"),("🧜‍♀️ Морской котёнок",2,"legendary")]),
@@ -482,7 +491,7 @@ async def native_egg_buy(callback: CallbackQuery):
 async def native_shop_buy(callback: CallbackQuery):
     if not await callback_owner_check(callback):
         return
-    key=(callback.data or "").split(":",1)[1]
+    key=callback_payload(callback.data).split(":",1)[1]
     await callback.answer()
     if not callback.message:return
     with SessionLocal() as db:
@@ -506,7 +515,7 @@ async def native_shop_buy(callback: CallbackQuery):
 async def native_pet_toggle(callback: CallbackQuery):
     if not await callback_owner_check(callback):
         return
-    pet_id=(callback.data or "").split(":",1)[1]
+    pet_id=callback_payload(callback.data).split(":",1)[1]
     await callback.answer()
     if not callback.message:return
     with SessionLocal() as db:
@@ -523,7 +532,7 @@ async def native_pet_toggle(callback: CallbackQuery):
 async def native_job(callback: CallbackQuery):
     if not await callback_owner_check(callback):
         return
-    key=(callback.data or "").split(":",1)[1]
+    key=callback_payload(callback.data).split(":",1)[1]
     await callback.answer()
     if not callback.message: return
     with SessionLocal() as db:
@@ -580,7 +589,7 @@ async def admin_menu_callback(callback: CallbackQuery):
 async def admin_action_callback(callback: CallbackQuery):
     if not await callback_owner_check(callback):
         return
-    action = (callback.data or "").split(":", 1)[1]
+    action = callback_payload(callback.data).split(":", 1)[1]
     await callback.answer()
     if not callback.from_user or not is_admin_id(callback.from_user.id):
         if callback.message:
