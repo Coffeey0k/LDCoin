@@ -240,3 +240,12 @@ def quit_job(user: User = Depends(active_user), db: Session = Depends(get_db)):
     state.switch_available_at = utcnow() + timedelta(hours=12)
     db.commit()
     return {"ok": True, "switch_available_at": state.switch_available_at.isoformat()}
+
+@router.get("/admin/users/{telegram_id}")
+def admin_user_balance(telegram_id: int, user: User = Depends(active_user), db: Session = Depends(get_db)):
+    admin(user)
+    target = db.scalar(select(User).where(User.telegram_id == telegram_id))
+    if not target:
+        raise HTTPException(404, "Пользователь не найден")
+    return {"telegram_id":target.telegram_id,"username":target.username,"name":target.first_name,
+        "balance":target.wallet.balance,"status":target.status}
