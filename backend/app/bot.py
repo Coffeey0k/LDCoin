@@ -73,7 +73,7 @@ def seasonal_message(title: str, body: str, month: int | None = None) -> str:
     )
 
 
-MINI_APP_BUILD = "ldc-20261210-release-3"
+MINI_APP_BUILD = "ldc-20261210-release-4"
 
 
 def public_base_url() -> str:
