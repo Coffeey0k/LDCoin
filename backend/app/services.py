@@ -152,10 +152,13 @@ def claim_work(db: Session, user: User) -> int:
     if state.last_work_at and state.last_work_at + cooldown > now:
         remain = int((state.last_work_at + cooldown - now).total_seconds() // 60)
         raise ValueError(f"Следующая смена будет доступна через {max(1, remain)} мин.")
-    amount = job["salary"] + max(0, state.level - 1) * 100
+    amount = job["salary"] + max(0, state.level - 1) * 50
     credit(db, user, amount, f"Зарплата: {job['name']}", "salary")
-    state.streak += 1
-    state.level = min(50, 1 + state.streak // 5)
+    previous_day = state.last_work_at.date() if state.last_work_at else None
+    today = now.date()
+    if previous_day != today:
+        state.streak = state.streak + 1 if previous_day == today - timedelta(days=1) else 1
+        state.level = min(50, 1 + state.streak // 7)
     state.last_work_at = now
     log_event(db, user.id, "work_claim")
     return amount
