@@ -83,3 +83,10 @@ html[data-theme="light"] .welcome h2,html[data-theme="light"] .welcome p{color:#
   .actions{grid-template-columns:1fr}h1{font-size:25px}
   input,select{width:100%}
 }
+
+.leaderboard{gap:0;margin-top:12px}
+.leader-row{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--border);font-size:14px}
+.leader-row:last-child{border-bottom:0}
+.leader-row>span{font-size:19px}
+.leader-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.leader-row b{font-variant-numeric:tabular-nums;white-space:nowrap}
