@@ -8,6 +8,7 @@ let activeSection = "home";
 const titles = {
   home:"Lavender Dream", games:"Игры", catalog:"Магазин", transfers:"Переводы", profile:"Профиль", pets:"Питомцы", jobs:"Работа", settings:"Ещё", admin:"Админ-панель"
 };
+const THEME_OPTIONS = [{"key":"lavender","name":"Lavender Dream","description":"Фирменное оформление LDCoin","bg":"#14112b","surface":"#1e1a3f","accent":"#8b5cf6"},{"key":"dark","name":"Тёмная","description":"Альтернативная цветовая палитра","bg":"#1a1a1f","surface":"#26262c","accent":"#6b7280"},{"key":"light","name":"Светлая","description":"Альтернативная цветовая палитра","bg":"#f4f1ff","surface":"#ffffff","accent":"#7c3aed"},{"key":"neon","name":"Неоновая","description":"Альтернативная цветовая палитра","bg":"#0a0015","surface":"#14002b","accent":"#ff00ff"},{"key":"autumn","name":"Осенняя","description":"Альтернативная цветовая палитра","bg":"#2b1810","surface":"#3d2218","accent":"#8b1e1e"},{"key":"azure","name":"Лазурная","description":"Альтернативная цветовая палитра","bg":"#0a2540","surface":"#0f3457","accent":"#0284c7"},{"key":"sand","name":"Песочная","description":"Альтернативная цветовая палитра","bg":"#f5e6c8","surface":"#faf0d7","accent":"#c19a6b"},{"key":"white","name":"Белая (райская)","description":"Альтернативная цветовая палитра","bg":"#fef8ff","surface":"#ffffff","accent":"#c4b5fd"},{"key":"green","name":"Зелёная","description":"Альтернативная цветовая палитра","bg":"#1a2416","surface":"#24331d","accent":"#4d7c0f"},{"key":"hell","name":"Адская","description":"Альтернативная цветовая палитра","bg":"#1a0000","surface":"#2b0808","accent":"#dc2626"},{"key":"orange","name":"Чёрно-оранжевая","description":"Альтернативная цветовая палитра","bg":"#0a0a0a","surface":"#1a1a1a","accent":"#ff6b00"},{"key":"paper","name":"Бумажная (крафт)","description":"Альтернативная цветовая палитра","bg":"#d9c9a3","surface":"#ebdcb8","accent":"#a67c52"},{"key":"glass","name":"Стеклянная","description":"Полупрозрачные панели и мягкое размытие","bg":"#1e3a5f","surface":"rgba(255,255,255,0.1)","accent":"#4a90e2"},{"key":"pixel","name":"Пиксельная","description":"Пиксельный стиль с угловатыми карточками","bg":"#0d0221","surface":"#1a0a3e","accent":"#ff2e63"},{"key":"terminal","name":"Ретро-терминал","description":"Моноширинный стиль терминала","bg":"#0a0e0a","surface":"#0f140f","accent":"#00ff41"},{"key":"ice","name":"Ледяная","description":"Альтернативная цветовая палитра","bg":"#0c1a2b","surface":"#122a44","accent":"#38bdf8"},{"key":"graphite","name":"Графитовая","description":"Альтернативная цветовая палитра","bg":"#18181b","surface":"#27272a","accent":"#52525b"},{"key":"rgb","name":"RGB","description":"Альтернативная цветовая палитра","bg":"#0a0015","surface":"#1a0030","accent":"#ff00ff"},{"key":"ocean","name":"Океаническая глубина","description":"Альтернативная цветовая палитра","bg":"#0a1e3c","surface":"rgba(10, 60, 100, 0.6)","accent":"#0088cc"}];
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -137,7 +138,19 @@ async function renderSection(section) {
   }
   if (section === "settings") {
     const s = await api("/settings");
-    $("content").innerHTML = '<div class="section-head"><div><div class="eyebrow">ПРИЛОЖЕНИЕ</div><h2>Настройки</h2></div></div><article class="stat-card"><span>Тема интерфейса</span><select id="theme-select" class="action"><option value="lavender" '+(s.theme==='lavender'?'selected':'')+'>Лавандовая</option><option value="light" '+(s.theme==='light'?'selected':'')+'>Светлая</option><option value="dark" '+(s.theme==='dark'?'selected':'')+'>Тёмная</option></select><button id="theme-save" class="action primary">Сохранить тему</button><small>Настройка сохраняется в профиле аккаунта.</small></article><article class="stat-card"><span>Авторизация</span><strong>Telegram Web App</strong><small>Данные аккаунта проверяются по подписи Telegram.</small></article>';
+    const selectedTheme = THEME_OPTIONS.some(theme => theme.key === s.theme) ? s.theme : "lavender";
+    document.documentElement.dataset.theme = selectedTheme;
+    const themeCards = THEME_OPTIONS.map(theme => {
+      const selected = theme.key === selectedTheme;
+      return '<button class="theme-option'+(selected?' selected':'')+'" data-action="theme-select" data-theme="'+theme.key+'" aria-pressed="'+selected+'">'+
+        '<span class="theme-swatch" style="--swatch-bg:'+theme.bg+';--swatch-surface:'+theme.surface+';--swatch-accent:'+theme.accent+'"><i></i><i></i><i></i></span>'+
+        '<span class="theme-copy"><strong>'+esc(theme.name)+'</strong><small>'+esc(theme.description)+'</small></span><span class="theme-check">✓</span></button>';
+    }).join("");
+    const currentTheme = THEME_OPTIONS.find(theme => theme.key === selectedTheme);
+    $("content").innerHTML = '<div class="section-head"><div><div class="eyebrow">ПРИЛОЖЕНИЕ</div><h2>Настройки</h2><small>Выбери оформление LDCoin. Изменения сохраняются автоматически.</small></div></div>'+
+      '<div class="theme-grid">'+themeCards+'</div>'+
+      '<p class="theme-status" id="theme-status">Сейчас выбрана тема: '+esc(currentTheme.name)+'</p>'+
+      '<article class="stat-card"><span>Авторизация</span><strong>Telegram Web App</strong><small>Данные аккаунта проверяются по подписи Telegram.</small></article>';
     return;
   }
   if (section === "admin") return showAdmin();
@@ -194,7 +207,20 @@ $("content").addEventListener("click", async e => {
     else if (action === "game-play") { const game=button.dataset.game; const body={game}; if(game==="guess"){const guess=Number(prompt("Угадай число от 1 до 6")); if(!Number.isInteger(guess)||guess<1||guess>6)return; body.guess=guess;} if(game==="coin"){const choice=prompt("Выбери сторону: орёл или решка"); if(!choice)return; body.choice=/ор[её]л/i.test(choice)?"heads":/решк/i.test(choice)?"tails":null; if(!body.choice){notice("Напиши «орёл» или «решка».");return;}} const r=await api("/games/play",{method:"POST",body:JSON.stringify(body)}); notice(r.result+" · награда: "+r.reward+" LDCoin","success"); await openSection("games"); }
     else if (action === "friend-accept") { await api("/friends/"+encodeURIComponent(button.dataset.id)+"/accept",{method:"POST"}); notice("Заявка принята.","success"); await openSection("friends"); }
     else if (action === "notification-read") { await api("/notifications/"+encodeURIComponent(button.dataset.id)+"/read",{method:"POST"}); await openSection("notifications"); }
-    else if (id === "theme-save") { const r=await api("/settings/theme",{method:"PUT",body:JSON.stringify({theme:$("theme-select").value})}); document.documentElement.dataset.theme = r.theme; notice("Тема сохранена: "+r.theme,"success"); }
+    else if (action === "theme-select") {
+      const requestedTheme = button.dataset.theme;
+      if (!THEME_OPTIONS.some(theme => theme.key === requestedTheme)) throw new Error("Неизвестная тема оформления.");
+      const r = await api("/settings/theme",{method:"PUT",body:JSON.stringify({theme:requestedTheme})});
+      document.documentElement.dataset.theme = r.theme;
+      document.querySelectorAll(".theme-option").forEach(option => {
+        const selected = option.dataset.theme === r.theme;
+        option.classList.toggle("selected",selected);
+        option.setAttribute("aria-pressed",String(selected));
+      });
+      const selectedTheme = THEME_OPTIONS.find(theme => theme.key === r.theme);
+      if ($("theme-status")) $("theme-status").textContent = "Сейчас выбрана тема: "+selectedTheme.name;
+      notice("Тема сохранена: "+selectedTheme.name,"success");
+    }
   } catch(error) { notice(error.message); }
   finally { if (button.isConnected) button.disabled=false; }
 });
