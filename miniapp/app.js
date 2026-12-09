@@ -70,7 +70,7 @@ async function home() {
   if (m.is_owner && !$("admin-nav")) {
     const nav = document.createElement("button");
     nav.id="admin-nav"; nav.className="nav"; nav.dataset.section="admin";
-    nav.innerHTML="▥ <span>Статистика</span>"; $("navigation").append(nav);
+    nav.innerHTML="⚙ <span>Админ-панель</span>"; $("navigation").append(nav);
   }
 }
 
@@ -144,11 +144,19 @@ async function openSection(section) {
   }
 }
 async function showAdmin() {
-  const s = await api("/admin/stats");
+  const [s,users] = await Promise.all([api("/admin/stats"),api("/admin/users")]);
   const max = Math.max(1,...s.daily_events.map(x=>x.count));
   const bars = s.daily_events.map(x=>'<div class="bar-col"><div class="bar" style="height:'+Math.max(3,x.count/max*100)+'%"></div><small>'+esc(x.date.slice(5))+'</small></div>').join("");
-  $("content").innerHTML = '<div class="stats-grid">'+card("Всего пользователей",s.total_users,"Зарегистрировано")+card("Активных за сутки",s.active_today,"Уникальные пользователи")+card("Действий за сутки",s.events_today,"События")+'</div><article class="stat-card chart-card"><span>Активность за 7 дней</span><div class="chart">'+bars+'</div></article>';
+  $("content").innerHTML =
+    '<div class="stats-grid">'+card("Всего пользователей",s.total_users,"Зарегистрировано")+card("Активных за сутки",s.active_today,"Уникальные пользователи")+card("Действий за сутки",s.events_today,"События")+'</div>'+
+    '<article class="stat-card chart-card"><span>Активность за 7 дней</span><div class="chart">'+bars+'</div></article>'+
+    '<div class="section-head"><h2>💰 Управление балансом</h2></div>'+
+    '<form id="admin-balance-form" class="actions"><input id="admin-tg" type="number" placeholder="Telegram ID" required><input id="admin-amount" type="number" min="1" placeholder="Количество LDCoin" required><select id="admin-op"><option value="credit">➕ Выдать</option><option value="debit">➖ Забрать</option></select><button class="action primary" type="submit">Выполнить</button></form>'+
+    '<div class="section-head"><h2>🛍️ Добавить товар</h2></div>'+
+    '<form id="admin-item-form" class="actions"><input id="item-key" placeholder="Ключ товара" required><input id="item-name" placeholder="Название" required><input id="item-category" placeholder="Категория" value="item"><input id="item-price" type="number" min="0" placeholder="Цена" required><button class="action primary" type="submit">Добавить в каталог</button></form>'+
+    '<div class="section-head"><h2>👥 Пользователи</h2></div><div class="stats-grid">'+users.map(u=>'<article class="stat-card"><strong>'+(u.username?'@'+esc(u.username):esc(u.name))+'</strong><span>ID: '+u.telegram_id+'</span><small>'+Number(u.balance).toLocaleString("ru-RU")+' 🪙 · '+esc(u.status)+'</small><button class="action" data-action="user-status" data-id="'+u.telegram_id+'" data-status="'+esc(u.status)+'">'+(u.status==="active"?"Заблокировать":"Разблокировать")+'</button></article>').join("")+'</div>';
 }
+
 
 $("content").addEventListener("click", async e => {
   const button = e.target.closest("button");
@@ -164,6 +172,7 @@ $("content").addEventListener("click", async e => {
     else if (action === "pet-toggle") { await api("/pets/"+encodeURIComponent(button.dataset.id)+"/toggle",{method:"POST"}); notice("Состояние питомца обновлено.","success"); await openSection("pets"); }
     else if (action === "shop-buy") { const r=await api("/shop/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice("Покупка выполнена: "+r.item,"success"); await openSection("catalog"); }
     else if (action === "egg-buy") { const r=await api("/eggs/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice("Из яйца появился питомец: "+r.pet+"!","success"); await openSection("catalog"); }
+    else if (action === "user-status") { const banned=button.dataset.status!=="active"; await api("/admin/"+(banned?"unban/":"ban/")+button.dataset.id,{method:"POST"}); notice(banned?"Пользователь разблокирован.":"Пользователь заблокирован.","success"); await showAdmin(); }
     else if (action === "game-play") { const game=button.dataset.game; const body={game}; if(game==="guess"){const guess=Number(prompt("Угадай число от 1 до 6")); if(!Number.isInteger(guess)||guess<1||guess>6)return; body.guess=guess;} const r=await api("/games/play",{method:"POST",body:JSON.stringify(body)}); notice(r.result+" · награда: "+r.reward+" LDCoin","success"); await openSection("games"); }
     else if (action === "friend-accept") { await api("/friends/"+encodeURIComponent(button.dataset.id)+"/accept",{method:"POST"}); notice("Заявка принята.","success"); await openSection("friends"); }
     else if (action === "notification-read") { await api("/notifications/"+encodeURIComponent(button.dataset.id)+"/read",{method:"POST"}); await openSection("notifications"); }
@@ -178,6 +187,14 @@ $("content").addEventListener("submit", async e => {
     if (e.target.id === "transfer-form") {
       const r=await api("/transfers",{method:"POST",body:JSON.stringify({recipient_telegram_id:Number($("recipient").value),amount:Number($("amount").value)})});
       notice("Перевод выполнен. Остаток: "+Number(r.balance).toLocaleString("ru-RU")+" LD","success"); await home();
+    } else if (e.target.id === "admin-balance-form") {
+      const payload={telegram_id:Number($("admin-tg").value),amount:Number($("admin-amount").value),reason:"Изменение баланса администратором"};
+      await api("/admin/"+$("admin-op").value,{method:"POST",body:JSON.stringify(payload)});
+      notice("Баланс обновлён.","success"); await showAdmin();
+    } else if (e.target.id === "admin-item-form") {
+      const payload={item_key:$("item-key").value,name:$("item-name").value,category:$("item-category").value,price:Number($("item-price").value),active:true};
+      await api("/admin/catalog",{method:"POST",body:JSON.stringify(payload)});
+      notice("Товар добавлен.","success"); await showAdmin();
     } else if (e.target.id === "friend-form") {
       await api("/friends/request",{method:"POST",body:JSON.stringify({telegram_id:Number($("friend-id").value)})});
       notice("Заявка отправлена.","success"); await openSection("friends");
