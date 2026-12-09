@@ -92,6 +92,12 @@ async function renderSection(section) {
       '<div class="section-head"><h2>🐾 Мои питомцы</h2></div><div class="stats-grid">'+(pets.length?pets.map(p=>'<article class="stat-card"><strong>'+esc(p.name)+'</strong><small>'+esc(p.rarity)+'</small><button class="action" data-action="pet-toggle" data-id="'+esc(p.id)+'">'+(p.active?"Отключить":"Активировать")+'</button></article>').join(""):empty("Питомцев пока нет."))+'</div>';
     return;
   }
+  if (section === "jobs") {
+    const [jobs,m]=await Promise.all([api("/jobs"),api("/me")]);
+    const selected=jobs.find(j=>j.key===m.job);
+    $("content").innerHTML='<div class="section-head"><h2>💼 Профессии</h2><small>Одна активная профессия. Зарплата растёт с уровнем.</small></div><div class="stats-grid">'+jobs.map(j=>'<article class="stat-card"><strong>'+esc(j.name)+'</strong><span>'+Number(j.salary).toLocaleString("ru-RU")+' 🪙 · '+esc(j.cooldown)+' ч</span><small>'+esc(j.description)+'</small><button class="action primary" data-action="job-select" data-key="'+esc(j.key)+'" '+(m.job?'disabled':'')+'>'+(m.job===j.key?'Выбрана':'Выбрать')+'</button></article>').join("")+'</div>'+(selected?'<article class="stat-card"><strong>'+esc(selected.name)+' · уровень '+esc(m.job_level||1)+'</strong><button class="action" id="job-quit">Уволиться</button><button class="action primary" id="work-btn">Работать</button></article>':'');
+    return;
+  }
   if (section === "pets") {
     const rows = await api("/pets");
     $("content").innerHTML = '<div class="stats-grid">'+(rows.length ? rows.map(p=>'<article class="stat-card"><span>'+esc(p.rarity)+'</span><strong>'+esc(p.name)+'</strong><small>'+Number(p.income_per_hour).toLocaleString("ru-RU")+' LD / час</small><button class="action" data-action="pet-toggle" data-id="'+esc(p.id)+'">'+(p.active?'Отключить':'Активировать')+'</button></article>').join("") : empty("Питомцев пока нет."))+'</div>';
