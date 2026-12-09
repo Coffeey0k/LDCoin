@@ -608,6 +608,57 @@ async def admin_user_status(message: Message):
         await message.answer("Статус обновлён: "+target.status)
 
 
+@dp.message(Command("item_add"), F.chat.type == "private")
+@dp.message(Command("item_edit"), F.chat.type == "private")
+async def admin_item_save(message: Message):
+    if not message.from_user or not is_admin_id(message.from_user.id):
+        await message.answer("Недостаточно прав."); return
+    parts=(message.text or "").partition(" ")[2].split("|")
+    if len(parts)!=4:
+        await message.answer("Формат: /item_add key|Название|категория|цена (или /item_edit ...)"); return
+    key,name,category,raw_price=[x.strip() for x in parts]
+    if not raw_price.isdigit():
+        await message.answer("Цена должна быть целым числом."); return
+    with SessionLocal() as db:
+        item=db.scalar(select(ShopItem).where(ShopItem.item_key==key))
+        if message.text.startswith("/item_add") and item:
+            await message.answer("Такой ключ уже существует."); return
+        if message.text.startswith("/item_edit") and not item:
+            await message.answer("Товар не найден."); return
+        if not item:
+            item=ShopItem(item_key=key,name=name,category=category,price=int(raw_price),active=True);db.add(item)
+        else:
+            item.name=name;item.category=category;item.price=int(raw_price);item.active=True
+        db.commit()
+        await message.answer("Товар сохранён: "+name)
+
+
+@dp.message(Command("item_del"), F.chat.type == "private")
+async def admin_item_delete(message: Message):
+    if not message.from_user or not is_admin_id(message.from_user.id):
+        await message.answer("Недостаточно прав."); return
+    key=(message.text or "").partition(" ")[2].strip()
+    if not key:
+        await message.answer("Формат: /item_del key"); return
+    with SessionLocal() as db:
+        item=db.scalar(select(ShopItem).where(ShopItem.item_key==key))
+        if not item:
+            await message.answer("Товар не найден."); return
+        item.active=False
+        db.commit()
+        await message.answer("Товар удалён из каталога.")
+
+
+@dp.message(Command("users"), F.chat.type == "private")
+async def admin_users_list(message: Message):
+    if not message.from_user or not is_admin_id(message.from_user.id):
+        await message.answer("Недостаточно прав."); return
+    with SessionLocal() as db:
+        users=db.scalars(select(User).order_by(User.created_at.desc()).limit(30)).all()
+        lines=[f"{u.first_name} (@{u.username or '—'}) · ID {u.telegram_id} · {u.wallet.balance:,} 🪙 · {u.status}".replace(","," ") for u in users]
+        await message.answer("👥 Последние пользователи:\n"+("\n".join(lines) or "Пока нет пользователей."))
+
+
 @dp.message(Command("stats"), F.chat.type == "private")
 async def stats(message: Message):
     if not message.from_user or message.from_user.id != settings.owner_id:
