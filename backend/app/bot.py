@@ -73,7 +73,7 @@ def seasonal_message(title: str, body: str, month: int | None = None) -> str:
     )
 
 
-MINI_APP_BUILD = "ldc-20261210-release-2"
+MINI_APP_BUILD = "ldc-20261210-release-3"
 
 
 def public_base_url() -> str:
@@ -381,7 +381,7 @@ async def native_navigation(callback: CallbackQuery):
             rows=db.execute(select(User,Wallet.balance).join(Wallet,Wallet.user_id==User.id)
                 .where(User.status=="active").order_by(Wallet.balance.desc()).limit(10)).all()
             lines=[f"{['🥇','🥈','🥉'][i] if i<3 else str(i+1)+'.'} {('@'+u.username) if u.username else u.first_name} — {balance:,} 🪙".replace(","," ") for i,(u,balance) in enumerate(rows)]
-            await callback.message.answer(seasonal_message("🏝 Paradise Reef",f"Баланс: {user.wallet.balance:,} LDCoin\n\n🏆 Топ игроков\n"+("\n".join(lines) or "Пока нет игроков.")),reply_markup=menu(callback.from_user.id))
+            await callback.message.answer(seasonal_message("🏝 Lavender Dream",f"Баланс: {user.wallet.balance:,} LDCoin\n\n🏆 Топ игроков\n"+("\n".join(lines) or "Пока нет игроков.")),reply_markup=menu(callback.from_user.id))
         elif section=="games":
             await callback.message.answer(seasonal_message("🎮 Игры","Выбери игру. У каждой игры отдельное ограничение на повторный запуск — один час."),reply_markup=back_keyboard(game_menu(user.telegram_id), user.telegram_id))
         elif section=="catalog":
