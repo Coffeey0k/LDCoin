@@ -18,6 +18,7 @@ EGGS = {
     "mystic": {"name":"🌙 Мистическое яйцо","price":150000,"pets":[("🐈 Лунный кот",70,"ordinary"),("🦋 Ночная бабочка",15,"uncommon"),("🐺 Серебряный волк",7,"rare"),("🦌 Лунный олень",6,"epic"),("🐉 Дракон бездны",2,"legendary")]},
     "legendary": {"name":"💎 Легендарное яйцо","price":500000,"pets":[("🦊 Кристальный лис",70,"ordinary"),("🐺 Звёздный волк",15,"uncommon"),("🦄 Радужный единорог",7,"rare"),("🐉 Небесный дракон",6,"epic"),("🌌 Космический феникс",2,"legendary")]},
     "divine": {"name":"👑 Божественное яйцо","price":1000000,"pets":[("🐈‍⬛ Тёмная луна",70,"ordinary"),("🦋 Звёздная бабочка",15,"uncommon"),("🦌 Небесный олень",7,"rare"),("🐉 Императорский дракон",6,"epic"),("❔ Неизвестный питомец",2,"legendary")]},
+    "cursed": {"name":"🥚 Проклятое яйцо","price":10000,"hidden":True,"pets":[("🐈‍⬛ Кот без глаз",70,"ordinary"),("🦇 Кровавая летучая мышь",15,"uncommon"),("🕷️ Чёрная вдова",7,"rare"),("🐺 Оборотень",2,"legendary")]},
 }
 
 def active_user(user: User = Depends(current_user)):
@@ -75,7 +76,7 @@ def profile_details(user: User = Depends(active_user), db: Session = Depends(get
 @router.get("/eggs")
 def eggs(user: User = Depends(active_user)):
     return [{"key":key,"name":value["name"],"price":value["price"],
-        "odds":[{"name":p[0],"chance":p[1],"rarity":p[2]} for p in value["pets"]]} for key,value in EGGS.items()]
+        "hidden":value.get("hidden",False),"odds":[] if value.get("hidden") else [{"name":p[0],"chance":p[1],"rarity":p[2]} for p in value["pets"]]} for key,value in EGGS.items()]
 
 @router.post("/eggs/{egg_key}/buy")
 def buy_egg(egg_key: str, user: User = Depends(active_user), db: Session = Depends(get_db)):
