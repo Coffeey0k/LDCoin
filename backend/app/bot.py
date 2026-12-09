@@ -370,7 +370,7 @@ async def native_navigation(callback: CallbackQuery):
             lines=[f"{key} — {job['name']}: {job['salary']:,} 🪙 / {job['cooldown']} ч" for key,job in JOBS.items() if not job.get("admin_only") or is_admin_id(user.telegram_id)]
             keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=job["name"],callback_data="job:"+key)] for key,job in JOBS.items() if not job.get("admin_only") or is_admin_id(user.telegram_id)]+[[InlineKeyboardButton(text="💼 Работать",callback_data="menu:work"),InlineKeyboardButton(text="Уволиться",callback_data="job:quit")]])
             active=f"Текущая профессия: {JOBS[state.job_key]['name']} · уровень {state.level}" if state and state.job_key in JOBS else "Профессия не выбрана."
-            await callback.message.answer(seasonal_message("💼 Профессии",active+"\n\n"+ "\n".join(lines)),reply_markup=keyboard)
+            await callback.message.answer(seasonal_message("💼 Профессии",active+"\n\n"+ "\n".join(lines)),reply_markup=bind_keyboard(keyboard, callback.from_user.id))
         db.commit()
 
 
@@ -417,6 +417,8 @@ async def native_game(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("gamechoice:"))
 async def native_game_choice(callback: CallbackQuery):
+    if not await callback_owner_check(callback):
+        return
     _,game,choice=(callback.data or "").split(":")
     await callback.answer()
     if not callback.message: return
@@ -443,6 +445,8 @@ async def native_game_choice(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("egg:"))
 async def native_egg_buy(callback: CallbackQuery):
+    if not await callback_owner_check(callback):
+        return
     key=(callback.data or "").split(":",1)[1]
     eggs={
       "ordinary":("🥚 Обычное яйцо",1000,[("🐹 Хомячок",70,"ordinary"),("🐰 Кролик",15,"uncommon"),("🐱 Котёнок",7,"rare"),("🦊 Лисёнок",6,"epic"),("🦄 Маленький единорог",2,"legendary")]),
@@ -476,6 +480,8 @@ async def native_egg_buy(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("shop:"))
 async def native_shop_buy(callback: CallbackQuery):
+    if not await callback_owner_check(callback):
+        return
     key=(callback.data or "").split(":",1)[1]
     await callback.answer()
     if not callback.message:return
@@ -498,6 +504,8 @@ async def native_shop_buy(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("pet:"))
 async def native_pet_toggle(callback: CallbackQuery):
+    if not await callback_owner_check(callback):
+        return
     pet_id=(callback.data or "").split(":",1)[1]
     await callback.answer()
     if not callback.message:return
@@ -513,6 +521,8 @@ async def native_pet_toggle(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("job:"))
 async def native_job(callback: CallbackQuery):
+    if not await callback_owner_check(callback):
+        return
     key=(callback.data or "").split(":",1)[1]
     await callback.answer()
     if not callback.message: return
@@ -545,8 +555,10 @@ async def native_job(callback: CallbackQuery):
 
 
 
-@dp.callback_query(F.data == "admin:home")
+@dp.callback_query(F.data.startswith("admin:home"))
 async def admin_menu_callback(callback: CallbackQuery):
+    if not await callback_owner_check(callback):
+        return
     await callback.answer()
     if not callback.from_user or not is_admin_id(callback.from_user.id):
         if callback.message:
@@ -566,6 +578,8 @@ async def admin_menu_callback(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("admin:"))
 async def admin_action_callback(callback: CallbackQuery):
+    if not await callback_owner_check(callback):
+        return
     action = (callback.data or "").split(":", 1)[1]
     await callback.answer()
     if not callback.from_user or not is_admin_id(callback.from_user.id):
