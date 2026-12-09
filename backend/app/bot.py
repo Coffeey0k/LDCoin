@@ -88,6 +88,28 @@ def webhook_secret() -> str:
     return hashlib.sha256(settings.bot_token.encode()).hexdigest()
 
 
+def bind_keyboard(keyboard, user_id):
+    if keyboard is None:
+        return None
+    rows = []
+    for row in keyboard.inline_keyboard:
+        new_row = []
+        for button in row:
+            data = button.callback_data
+            if data and '|u' not in data:
+                data = data + '|u' + str(user_id)
+            new_row.append(InlineKeyboardButton(text=button.text, callback_data=data, url=button.url, web_app=button.web_app))
+        rows.append(new_row)
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+async def callback_owner_check(callback):
+    data = callback.data or ''
+    owner = data.rsplit('|u', 1)[-1] if '|u' in data else ''
+    if not owner.isdigit() or int(owner) != callback.from_user.id:
+        await callback.answer('Это не твоё меню. Открой собственное командой /start.', show_alert=True)
+        return False
+    return True
+
 def menu(user_id: int | None = None):
     """Native Telegram menu with an admin entry visible only to authorized users."""
     rows = [
@@ -101,7 +123,7 @@ def menu(user_id: int | None = None):
     rows.append([InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")])
     if user_id is not None and is_admin_id(user_id):
         rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", callback_data="admin:home")])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    return bind_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user_id) if user_id is not None else InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def back_keyboard(keyboard=None, user_id: int | None = None):
