@@ -323,20 +323,54 @@ async def native_game(callback: CallbackQuery):
         if recent:
             await callback.message.answer("Эта игра снова станет доступна через час.",reply_markup=game_menu())
             return
+        if game in {"coin","guess"}:
+            if game=="coin":
+                keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Орёл",callback_data="gamechoice:coin:heads"),InlineKeyboardButton(text="Решка",callback_data="gamechoice:coin:tails")]])
+                await callback.message.answer("🪙 Выбери сторону монеты:",reply_markup=keyboard)
+            else:
+                keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=str(n),callback_data=f"gamechoice:guess:{n}") for n in (1,2,3)],[InlineKeyboardButton(text=str(n),callback_data=f"gamechoice:guess:{n}") for n in (4,5,6)]])
+                await callback.message.answer("🃏 Угадай число от 1 до 6:",reply_markup=keyboard)
+            return
         roll=random.randint(1,6)
         if game=="slot":
             icons=["🍒","🍋","🍇","⭐"]; result=" ".join(random.choices(icons,k=3)); count=len(set(result.split())); reward=60 if count==1 else 25 if count==2 else 10
         elif game=="dice":
             result=f"🎲 Выпало: {roll}"; reward=10+roll*5
         elif game=="coin":
-            result=random.choice(["Орёл","Решка"]); reward=20
+            result=""; reward=0
         elif game=="darts":
             score=random.randint(1,10); result=f"🎯 Попадание: {score}/10"; reward=score*5
         elif game=="guess":
-            result=f"Загаданное число: {roll}"; reward=100
+            result=f"Загаданное число: {roll}"; reward=0
         else:
             await callback.message.answer("Игра не найдена."); return
         credit(db,user,reward,"Награда за игру: "+game,"game_reward")
+        log_event(db,user.id,"game_"+game,"telegram")
+        db.commit()
+        await callback.message.answer(seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu())
+
+
+@dp.callback_query(F.data.startswith("gamechoice:"))
+async def native_game_choice(callback: CallbackQuery):
+    _,game,choice=(callback.data or "").split(":")
+    await callback.answer()
+    if not callback.message: return
+    with SessionLocal() as db:
+        user=load_callback_user(callback,db)
+        since=utcnow()-timedelta(hours=1)
+        recent=db.scalar(select(func.count(UsageEvent.id)).where(UsageEvent.user_id==user.id,UsageEvent.event_type=="game_"+game,UsageEvent.created_at>=since)) or 0
+        if recent:
+            await callback.message.answer("Эта игра снова станет доступна через час."); return
+        if game=="coin":
+            landed=random.choice(["heads","tails"])
+            reward=40 if choice==landed else 0
+            result=("Орёл" if landed=="heads" else "Решка")+(" — угадал!" if reward else " — не угадал.")
+        elif game=="guess":
+            landed=random.randint(1,6); guess=int(choice)
+            reward=100 if guess==landed else 0
+            result=f"Загаданное число: {landed}. Твой выбор: {guess}."
+        else: return
+        if reward: credit(db,user,reward,"Награда за игру: "+game,"game_reward")
         log_event(db,user.id,"game_"+game,"telegram")
         db.commit()
         await callback.message.answer(seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu())
