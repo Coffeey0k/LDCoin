@@ -61,7 +61,7 @@ async function home() {
       '<button class="home-tile" data-open-section="jobs"><span class="tile-icon">💼</span>Работа</button>'+
       '<button class="home-tile" data-open-section="games"><span class="tile-icon">🎡</span>Колесо</button>'+
     '</div>'+
-    '<article class="profile-hero"><div class="username">@'+esc(m.username||m.name||"user")+'</div><div class="big-balance">'+Number(m.balance).toLocaleString("ru-RU")+' 🪙</div><div class="profile-pills"><span>🏆 Топ #'+esc(p.rank)+'</span><span>⚠️ Варны: 0</span></div></article>'+
+    '<article class="profile-hero"><div class="username">@'+esc(m.username||m.name||"user")+'</div><div class="big-balance">'+Number(m.balance).toLocaleString("ru-RU")+' 🪙</div><div class="profile-pills"><span>🏆 Топ #'+esc(p.rank)+'</span><span>🐾 Питомцы: '+Number(m.active_pets||0)+'</span></div></article>'+
     '<article class="stat-card"><strong>Профессия</strong><span>'+(job?esc(job.name)+' · Уровень '+esc(m.job_level||1):'Пока не выбрана')+'</span><small>'+(job?Number(job.salary).toLocaleString("ru-RU")+' LDCoin за смену':'Выбери профессию в разделе «Работа».')+'</small></article>'+
     '<article class="stat-card" style="margin-top:14px"><strong>Статистика игр</strong><div class="leader-row"><span>Сыграно игр</span><b>'+Number(p.games_played||0).toLocaleString("ru-RU")+'</b></div><div class="leader-row"><span>Покупки</span><b>'+Number(p.items.length).toLocaleString("ru-RU")+'</b></div></article>'+
     '<div class="section-head"><h2>🏆 Топ игроков</h2></div><article class="stat-card leaderboard">'+board.top.map(x=>'<div class="leader-row"><span>'+esc(x.medal)+'</span><strong>'+(x.username?'@'+esc(x.username):esc(x.name))+'</strong><b>'+Number(x.balance).toLocaleString("ru-RU")+' 🪙</b></div>').join("")+'</article>';
