@@ -391,10 +391,10 @@ async def native_game(callback: CallbackQuery):
         if game in {"coin","guess"}:
             if game=="coin":
                 keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Орёл",callback_data="gamechoice:coin:heads"),InlineKeyboardButton(text="Решка",callback_data="gamechoice:coin:tails")]])
-                await callback.message.answer("🪙 Выбери сторону монеты:",reply_markup=keyboard)
+                await callback.message.answer("🪙 Выбери сторону монеты:",reply_markup=bind_keyboard(keyboard, callback.from_user.id))
             else:
                 keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=str(n),callback_data=f"gamechoice:guess:{n}") for n in (1,2,3)],[InlineKeyboardButton(text=str(n),callback_data=f"gamechoice:guess:{n}") for n in (4,5,6)]])
-                await callback.message.answer("🃏 Угадай число от 1 до 6:",reply_markup=keyboard)
+                await callback.message.answer("🃏 Угадай число от 1 до 6:",reply_markup=bind_keyboard(keyboard, callback.from_user.id))
             return
         roll=random.randint(1,6)
         if game=="slot":
@@ -667,7 +667,7 @@ async def admin_panel(message: Message):
     if not message.from_user or not is_admin_id(message.from_user.id):
         await message.answer("Эта панель доступна только владельцу и администраторам.")
         return
-    await message.answer(seasonal_message("⚙ Админ-панель", "Выбери нужный инструмент в панели управления."), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⚙️ Открыть админ-панель", callback_data="admin:home")],[InlineKeyboardButton(text="⬅️ Главное меню", callback_data="nav:home")]]))
+    await message.answer(seasonal_message("⚙ Админ-панель", "Выбери нужный инструмент в панели управления."), reply_markup=bind_keyboard(InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⚙️ Открыть админ-панель", callback_data="admin:home")],[InlineKeyboardButton(text="⬅️ Главное меню", callback_data="nav:home")]]), message.from_user.id if message.from_user else 0))
 
 
 @dp.message(Command("give"), F.chat.type == "private")
