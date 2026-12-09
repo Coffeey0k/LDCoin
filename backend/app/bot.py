@@ -1,11 +1,19 @@
 import hashlib
 import logging
 import os
+from datetime import datetime
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.filters import Command, CommandStart
-from aiogram.types import ErrorEvent, KeyboardButton, Message, ReplyKeyboardMarkup, WebAppInfo
+from aiogram.types import (
+    CallbackQuery,
+    ErrorEvent,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    WebAppInfo,
+)
 
 from .config import settings
 from .db import SessionLocal
@@ -13,6 +21,61 @@ from .services import claim_bank, claim_work, get_or_create_user, get_stats
 
 logger = logging.getLogger(__name__)
 dp = Dispatcher()
+
+
+SEASONS = {
+    "winter": {
+        "months": (12, 1, 2),
+        "label": "ЗИМНИЙ СЕЗОН",
+        "icon": "❄️",
+        "ornament": "✧ ───── ❄ ───── ✧",
+        "footer": "Пусть удача согревает даже в самые холодные дни.",
+    },
+    "spring": {
+        "months": (3, 4, 5),
+        "label": "ВЕСЕННИЙ СЕЗОН",
+        "icon": "🌷",
+        "ornament": "✿ ───── ❀ ───── ✿",
+        "footer": "Время новых начинаний и приятных открытий.",
+    },
+    "summer": {
+        "months": (6, 7, 8),
+        "label": "ЛЕТНИЙ СЕЗОН",
+        "icon": "☀️",
+        "ornament": "☼ ───── ✦ ───── ☼",
+        "footer": "Пусть лето будет ярким, а награды — щедрыми.",
+    },
+    "autumn": {
+        "months": (9, 10, 11),
+        "label": "ОСЕННИЙ СЕЗОН",
+        "icon": "🍂",
+        "ornament": "🍁 ───── ✧ ───── 🍁",
+        "footer": "Собирай плоды своих усилий и копи достижения.",
+    },
+}
+
+
+def season_for_month(month: int | None = None) -> dict:
+    """Return the automatic Northern Hemisphere season for a calendar month."""
+    current_month = month or datetime.now().month
+    for season in SEASONS.values():
+        if current_month in season["months"]:
+            return season
+    raise ValueError("Месяц должен быть числом от 1 до 12")
+
+
+def seasonal_message(title: str, body: str, month: int | None = None) -> str:
+    """Apply the current season's visual message frame."""
+    season = season_for_month(month)
+    return (
+        f"{season['ornament']}\n"
+        f"{season['icon']}  {season['label']}  {season['icon']}\n"
+        f"{season['ornament']}\n\n"
+        f"{title}\n\n"
+        f"{body}\n\n"
+        f"{season['footer']}\n"
+        f"{season['ornament']}"
+    )
 
 
 def public_base_url() -> str:
@@ -33,15 +96,20 @@ def webhook_secret() -> str:
 
 
 def menu():
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="Банк"), KeyboardButton(text="Баланс")],
-            [KeyboardButton(text="Работать"), KeyboardButton(text="Профиль")],
-            [KeyboardButton(text="Открыть LDCoin", web_app=WebAppInfo(url=public_app_url()))],
-            [KeyboardButton(text="Панель и статистика", web_app=WebAppInfo(url=public_base_url() + "/"))],
-        ],
-        resize_keyboard=True,
-        is_persistent=True,
+    """Inline keyboard: buttons stay attached below the bot's message."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🏦 Банк", callback_data="menu:bank"),
+                InlineKeyboardButton(text="💰 Баланс", callback_data="menu:balance"),
+            ],
+            [
+                InlineKeyboardButton(text="💼 Работать", callback_data="menu:work"),
+                InlineKeyboardButton(text="👤 Профиль", callback_data="menu:profile"),
+            ],
+            [InlineKeyboardButton(text="Открыть LDCoin", web_app=WebAppInfo(url=public_app_url()))],
+            [InlineKeyboardButton(text="Панель и статистика", web_app=WebAppInfo(url=public_base_url() + "/"))],
+        ]
     )
 
 
@@ -51,14 +119,22 @@ def load_user(message: Message, db):
     return get_or_create_user(db, message.from_user.model_dump(exclude_none=True))
 
 
+def load_callback_user(callback: CallbackQuery, db):
+    return get_or_create_user(db, callback.from_user.model_dump(exclude_none=True))
+
+
 @dp.message(CommandStart(), F.chat.type == "private")
 async def start(message: Message):
     with SessionLocal() as db:
         user = load_user(message, db)
         db.commit()
+        name = user.first_name or "пользователь"
         await message.answer(
-            f"Добро пожаловать в LDCoin 2.0, {user.first_name or 'пользователь'}!\n"
-            "Здесь доступны баланс, банк и работа. Полный интерфейс откроется по кнопке ниже.",
+            seasonal_message(
+                f"Добро пожаловать в LDCoin 2.0, {name}!",
+                "Выбирай действие на кнопках под этим сообщением.\n"
+                "Полный интерфейс экономики откроется в Mini App.",
+            ),
             reply_markup=menu(),
         )
 
@@ -66,13 +142,15 @@ async def start(message: Message):
 @dp.message(Command("help"), F.chat.type == "private")
 async def help_command(message: Message):
     await message.answer(
-        "Команды LDCoin:\n"
-        "/start — открыть меню\n"
-        "/bank — получить награду банка (раз в 3 часа)\n"
-        "/balance — проверить баланс\n"
-        "/work — получить зарплату\n"
-        "/profile — посмотреть профиль\n"
-        "Или используй кнопки меню.",
+        seasonal_message(
+            "Команды LDCoin",
+            "/start — открыть меню\n"
+            "/bank — получить награду банка (раз в 3 часа)\n"
+            "/balance — проверить баланс\n"
+            "/work — получить зарплату\n"
+            "/profile — посмотреть профиль\n"
+            "Также можно использовать кнопки под сообщением.",
+        ),
         reply_markup=menu(),
     )
 
@@ -85,14 +163,11 @@ async def bank(message: Message):
         try:
             amount = claim_bank(db, user)
             db.commit()
-            await message.answer(
-                f"🏦 Банк начислил тебе {amount} LD Coin.\n"
-                f"Баланс: {user.wallet.balance:,} LD".replace(",", " "),
-                reply_markup=menu(),
-            )
+            body = f"Начислено: {amount} LD Coin.\nБаланс: {user.wallet.balance:,} LD".replace(",", " ")
+            await message.answer(seasonal_message("🏦 Банк", body), reply_markup=menu())
         except ValueError as exc:
             db.rollback()
-            await message.answer(str(exc), reply_markup=menu())
+            await message.answer(seasonal_message("Банк пока недоступен", str(exc)), reply_markup=menu())
 
 
 @dp.message(Command("balance"), F.chat.type == "private")
@@ -101,10 +176,8 @@ async def balance(message: Message):
     with SessionLocal() as db:
         user = load_user(message, db)
         db.commit()
-        await message.answer(
-            f"💜 Твой баланс: {user.wallet.balance:,} LD Coin".replace(",", " "),
-            reply_markup=menu(),
-        )
+        body = f"Твой баланс: {user.wallet.balance:,} LD Coin".replace(",", " ")
+        await message.answer(seasonal_message("💜 Кошелёк", body), reply_markup=menu())
 
 
 @dp.message(Command("work"), F.chat.type == "private")
@@ -116,12 +189,12 @@ async def work(message: Message):
             amount = claim_work(db, user)
             db.commit()
             await message.answer(
-                f"💼 Смена завершена! Получено {amount:,} LD Coin.".replace(",", " "),
+                seasonal_message("💼 Рабочая смена завершена", f"Получено: {amount:,} LD Coin".replace(",", " ")),
                 reply_markup=menu(),
             )
         except ValueError as exc:
             db.rollback()
-            await message.answer(str(exc), reply_markup=menu())
+            await message.answer(seasonal_message("Смена пока недоступна", str(exc)), reply_markup=menu())
 
 
 @dp.message(Command("profile"), F.chat.type == "private")
@@ -130,12 +203,54 @@ async def profile(message: Message):
     with SessionLocal() as db:
         user = load_user(message, db)
         db.commit()
-        await message.answer(
-            f"👤 {user.profile.display_name or user.first_name}\n"
+        body = (
             f"Уровень: {user.profile.level}\n"
-            f"Баланс: {user.wallet.balance:,} LD".replace(",", " "),
+            f"Баланс: {user.wallet.balance:,} LD".replace(",", " ")
+        )
+        await message.answer(
+            seasonal_message(f"👤 {user.profile.display_name or user.first_name}", body),
             reply_markup=menu(),
         )
+
+
+@dp.callback_query(F.data.startswith("menu:"))
+async def menu_callback(callback: CallbackQuery):
+    action = (callback.data or "").partition(":")[2]
+    await callback.answer()
+    if not callback.message:
+        return
+
+    with SessionLocal() as db:
+        user = load_callback_user(callback, db)
+        try:
+            if action == "bank":
+                amount = claim_bank(db, user)
+                db.commit()
+                body = f"Начислено: {amount} LD Coin.\nБаланс: {user.wallet.balance:,} LD".replace(",", " ")
+                title = "🏦 Банк"
+            elif action == "balance":
+                db.commit()
+                body = f"Твой баланс: {user.wallet.balance:,} LD Coin".replace(",", " ")
+                title = "💜 Кошелёк"
+            elif action == "work":
+                amount = claim_work(db, user)
+                db.commit()
+                body = f"Получено: {amount:,} LD Coin".replace(",", " ")
+                title = "💼 Рабочая смена завершена"
+            elif action == "profile":
+                db.commit()
+                body = (
+                    f"Уровень: {user.profile.level}\n"
+                    f"Баланс: {user.wallet.balance:,} LD".replace(",", " ")
+                )
+                title = f"👤 {user.profile.display_name or user.first_name}"
+            else:
+                return
+            await callback.message.answer(seasonal_message(title, body), reply_markup=menu())
+        except ValueError as exc:
+            db.rollback()
+            title = "Действие пока недоступно"
+            await callback.message.answer(seasonal_message(title, str(exc)), reply_markup=menu())
 
 
 @dp.message(Command("stats"), F.chat.type == "private")
@@ -144,22 +259,24 @@ async def stats(message: Message):
         return
     with SessionLocal() as db:
         data = get_stats(db)
-        await message.answer(
-            "📊 LDCoin — статистика\n"
+        body = (
             f"Всего пользователей: {data['total_users']}\n"
             f"Активных за сутки: {data['active_today']}\n"
             f"Действий за сутки: {data['events_today']}\n"
-            f"Панель: {public_base_url()}/",
-            reply_markup=menu(),
+            f"Панель: {public_base_url()}/"
         )
+        await message.answer(seasonal_message("📊 LDCoin — статистика", body), reply_markup=menu())
 
 
 @dp.message(F.chat.type == "private")
 async def unknown_message(message: Message):
     if message.text and message.text.startswith("/"):
-        await message.answer("Неизвестная команда. Напиши /help, чтобы увидеть список команд.", reply_markup=menu())
+        body = "Неизвестная команда. Напиши /help, чтобы увидеть список команд."
     elif message.text:
-        await message.answer("Пока не распознал сообщение. Используй кнопки меню или /help.", reply_markup=menu())
+        body = "Пока не распознал сообщение. Используй кнопки под сообщением или /help."
+    else:
+        return
+    await message.answer(seasonal_message("Неизвестное действие", body), reply_markup=menu())
 
 
 @dp.errors()
@@ -171,7 +288,10 @@ async def log_dispatcher_error(event: ErrorEvent):
     message = event.update.message if event.update else None
     if message and message.chat.type == "private":
         try:
-            await message.answer("Во время обработки произошла ошибка. Попробуй ещё раз чуть позже.", reply_markup=menu())
+            await message.answer(
+                seasonal_message("Произошла ошибка", "Попробуй ещё раз чуть позже."),
+                reply_markup=menu(),
+            )
         except Exception:
             logger.exception("Could not send an error notice to the Telegram user")
     return True
