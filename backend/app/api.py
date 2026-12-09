@@ -31,7 +31,7 @@ class FriendRequestBody(BaseModel):
     telegram_id: int
 
 class ThemeBody(BaseModel):
-    theme: str = Field(pattern="^(lavender|light|dark)$")
+    theme: str = Field(pattern="^(lavender|light|dark|neon|autumn|azure|sand|white|green|hell|orange|paper|glass|pixel|terminal|ice|graphite|rgb|ocean)$")
 
 class OwnerCreditBody(BaseModel):
     telegram_id: int
