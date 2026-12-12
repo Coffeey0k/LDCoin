@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from .config import settings
 from .models import User, Profile, UserSettings, UserPrivacy, Wallet, LedgerTransaction, LedgerEntry, WorkState, UsageEvent
 
-PET_INCOME_BY_RARITY = {"ordinary": 5, "uncommon": 10, "rare": 20, "epic": 35, "legendary": 60}
+PET_INCOME_BY_RARITY = {"ordinary": 25, "uncommon": 50, "rare": 100, "epic": 200, "legendary": 400}
 
 JOBS = {
     "artist": {"name": "🎨 Художник", "salary": 500, "cooldown": 2, "description": "Рисуй шедевры и продавай их жителям Lavender Dream."},
