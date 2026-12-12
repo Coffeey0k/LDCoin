@@ -8,7 +8,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.filters import Command, CommandStart
 from sqlalchemy import select, func
-from .models import User, Wallet, InventoryItem, UsageEvent, Pet, WorkState, ShopItem
+from .models import User, Wallet, InventoryItem, UsageEvent, Pet, WorkState, ShopItem, CatalogRequest, Notification
 from aiogram.types import (
     CallbackQuery,
     ErrorEvent,
@@ -73,7 +73,7 @@ def seasonal_message(title: str, body: str, month: int | None = None) -> str:
     )
 
 
-MINI_APP_BUILD = "ldc-20261210-release-5"
+MINI_APP_BUILD = "ldc-20261212-catalog-restore-1"
 
 
 def public_base_url() -> str:
@@ -138,10 +138,13 @@ def menu(user_id: int | None = None):
     rows = [
         [InlineKeyboardButton(text="🏠 Главная", callback_data="nav:home"),
          InlineKeyboardButton(text="🎮 Игры", callback_data="nav:games")],
-        [InlineKeyboardButton(text="📦 Каталог", callback_data="nav:catalog"),
-         InlineKeyboardButton(text="💸 Переводы", callback_data="nav:transfers")],
-        [InlineKeyboardButton(text="👤 Профиль", callback_data="nav:profile"),
+        [InlineKeyboardButton(text="📦 Услуги", callback_data="nav:catalog"),
+         InlineKeyboardButton(text="🥚 Яйца", callback_data="nav:eggs")],
+        [InlineKeyboardButton(text="💸 Переводы", callback_data="nav:transfers"),
+         InlineKeyboardButton(text="👤 Профиль", callback_data="nav:profile")],
+        [InlineKeyboardButton(text="🐾 Питомцы", callback_data="nav:pets"),
          InlineKeyboardButton(text="💼 Работа", callback_data="nav:jobs")],
+        [InlineKeyboardButton(text="🎁 Бонус", callback_data="menu:bank")],
     ]
     rows.append([InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")])
     if user_id is not None and is_admin_id(user_id):
@@ -387,8 +390,13 @@ async def native_navigation(callback: CallbackQuery):
         elif section=="catalog":
             items=db.scalars(select(ShopItem).where(ShopItem.active.is_(True)).order_by(ShopItem.price.asc())).all()
             rows=[[InlineKeyboardButton(text=f"{item.name} · {item.price:,} 🪙".replace(","," "),callback_data="shop:"+item.item_key)] for item in items]
-            rows += egg_menu(user.telegram_id).inline_keyboard
-            await callback.message.answer(seasonal_message("📦 Каталог LDCoin","Сначала обычные товары, ниже — яйца. Содержимое Проклятого яйца скрыто до покупки."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
+            await callback.message.answer(seasonal_message("🛍️ Каталог услуг","Покупки добавляются в инвентарь. Запросы на разбан и админку рассматривает владелец; монеты списываются только после одобрения."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
+        elif section=="eggs":
+            await callback.message.answer(seasonal_message("🥚 Яйца питомцев","Выбери яйцо, чтобы получить питомца."),reply_markup=back_keyboard(egg_menu(user.telegram_id), user.telegram_id))
+        elif section=="pets":
+            pets=db.scalars(select(Pet).where(Pet.user_id==user.id)).all()
+            rows=[[InlineKeyboardButton(text=("⏸ " if pet.active else "▶️ ")+pet.name,callback_data="pet:"+pet.id)] for pet in pets]
+            await callback.message.answer(seasonal_message("🐾 Мои питомцы","\n".join(f"{pet.name} · {pet.rarity} · {pet.income_per_hour} LDCoin/ч" for pet in pets) or "Питомцев пока нет."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
         elif section=="transfers":
             await callback.message.answer("💸 Переводы\nФормат: /transfer TELEGRAM_ID СУММА\nЛимит одного перевода — 200 000 LDCoin.",reply_markup=menu(callback.from_user.id))
         elif section=="profile":
@@ -527,12 +535,41 @@ async def native_shop_buy(callback: CallbackQuery):
             await callback.message.answer("Товар больше не доступен.");return
         if user.wallet.balance<item.price:
             await callback.message.answer("Недостаточно LDCoin.");return
+        if item.category=="service_request":
+            pending=db.scalar(select(CatalogRequest).where(
+                CatalogRequest.user_id==user.id,
+                CatalogRequest.item_key==item.item_key,
+                CatalogRequest.status=="pending",
+            ))
+            if pending:
+                await callback.message.answer("У тебя уже есть ожидающий рассмотрения запрос на эту услугу.")
+                return
+            request=CatalogRequest(user_id=user.id,item_key=item.item_key,item_name=item.name,price=item.price,status="pending")
+            db.add(request)
+            owner=db.scalar(select(User).where(User.telegram_id==settings.owner_id)) if settings.owner_id else None
+            if owner:
+                db.add(Notification(user_id=owner.id,category="catalog_request",title="Новый запрос в каталоге",
+                    body=f"{user.first_name or user.username or user.telegram_id}: {item.name} — {item.price:,} LDCoin. Открой админ-панель для решения."))
+            db.add(Notification(user_id=user.id,category="catalog_request",title="Запрос отправлен владельцу",
+                body=f"Запрос «{item.name}» ожидает решения владельца. Монеты пока не списаны."))
+            log_event(db,user.id,"catalog_request","telegram")
+            db.commit()
+            try:
+                if settings.owner_id:
+                    await callback.bot.send_message(settings.owner_id,
+                        f"📨 Новый запрос LDCoin: {item.name}\nПользователь: {user.first_name or user.username or user.telegram_id}\nЦена: {item.price:,} LDCoin\nЗапрос можно рассмотреть в админ-панели Mini App.")
+            except Exception:
+                logger.exception("Не удалось уведомить владельца о запросе каталога")
+            await callback.message.answer("Запрос отправлен владельцу. Монеты спишутся только после одобрения.",reply_markup=menu(callback.from_user.id))
+            return
         system=ensure_system_wallet(db)
         post_transaction(db,"shop_purchase",[(user.wallet,-item.price),(system,item.price)],user.id,"Покупка: "+item.name)
         inventory=db.scalar(select(InventoryItem).where(InventoryItem.user_id==user.id,InventoryItem.item_key==key))
         if inventory: inventory.quantity+=1
         else: db.add(InventoryItem(user_id=user.id,item_key=key,name=item.name,quantity=1))
         log_event(db,user.id,"shop_purchase","telegram")
+        db.add(Notification(user_id=user.id,category="purchase",title="Покупка оформлена",
+            body=f"«{item.name}» добавлено в инвентарь. Для применения услуги обратись к администрации сообщества."))
         db.commit()
         await callback.message.answer(f"Куплено: {item.name}. Остаток: {user.wallet.balance:,} LDCoin".replace(","," "),reply_markup=menu(callback.from_user.id))
 

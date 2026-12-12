@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .config import settings
 from .db import get_db
-from .models import User, WorkState, Pet, InventoryItem, ShopItem, MarketListing, Friendship, Quest, Notification, UserSettings
+from .models import User, WorkState, Pet, InventoryItem, ShopItem, MarketListing, Friendship, Quest, Notification, UserSettings, CatalogRequest
 from .services import verify_init_data, get_or_create_user, log_event, claim_bank, claim_work, transfer, get_stats, JOBS, credit, ensure_system_wallet, post_transaction, is_admin_id
 
 router = APIRouter(prefix="/api")
@@ -38,13 +38,20 @@ class OwnerCreditBody(BaseModel):
     amount: int = Field(gt=0, le=10000000)
     reason: str = Field(min_length=3, max_length=200)
 
+class CatalogReviewBody(BaseModel):
+    approved: bool
+
 def require_admin(user: User):
     if not is_admin_id(user.telegram_id):
         raise HTTPException(403, "Доступ только владельцу или администратору")
 
 def require_owner(user: User):
-    # Balance and economy administration is available to configured admins and the owner.
+    # Keep existing balance-management permissions for configured admins.
     require_admin(user)
+
+def require_owner_only(user: User):
+    if not settings.owner_id or user.telegram_id != settings.owner_id:
+        raise HTTPException(403, "Это действие доступно только владельцу LDCoin.")
 
 @router.get("/health")
 def health():
@@ -128,9 +135,17 @@ def inventory(user: User = Depends(current_user), db: Session = Depends(get_db))
     return [{"id": i.id, "key": i.item_key, "name": i.name, "quantity": i.quantity}
             for i in db.scalars(select(InventoryItem).where(InventoryItem.user_id == user.id)).all()]
 
+SHOP_DESCRIPTIONS = {
+    "anti_warn": "Даёт право снять одно предупреждение. Покупка появится в инвентаре; применяет услугу администрация вручную.",
+    "immunity": "Даёт право на иммунитет от одной чистки. Покупка появится в инвентаре; применяет услугу администрация вручную.",
+    "unban": "Запрос на разбан. Покупка и списание монет возможны только после решения владельца.",
+    "admin": "Запрос на получение роли администратора. Не выдаёт права автоматически; решение принимает владелец.",
+}
+
 @router.get("/shop")
 def shop(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return [{"key": i.item_key, "name": i.name, "category": i.category, "price": i.price}
+    return [{"key": i.item_key, "name": i.name, "category": i.category, "price": i.price,
+             "description": SHOP_DESCRIPTIONS.get(i.item_key, "")}
             for i in db.scalars(select(ShopItem).where(ShopItem.active.is_(True))).all()]
 
 @router.get("/market")
@@ -193,6 +208,37 @@ def buy_shop_item(item_key: str, user: User = Depends(current_user), db: Session
         raise HTTPException(404, "Товар не найден или уже недоступен")
     if user.wallet.balance < item.price:
         raise HTTPException(400, "Недостаточно LD Coin")
+
+    if item.category == "service_request":
+        pending = db.scalar(select(CatalogRequest).where(
+            CatalogRequest.user_id == user.id,
+            CatalogRequest.item_key == item.item_key,
+            CatalogRequest.status == "pending",
+        ))
+        if pending:
+            raise HTTPException(409, "У тебя уже есть ожидающий рассмотрения запрос на эту услугу.")
+        request = CatalogRequest(
+            user_id=user.id, item_key=item.item_key, item_name=item.name,
+            price=item.price, status="pending",
+        )
+        db.add(request)
+        owner = db.scalar(select(User).where(User.telegram_id == settings.owner_id)) if settings.owner_id else None
+        if owner:
+            db.add(Notification(
+                user_id=owner.id, category="catalog_request",
+                title="Новый запрос в каталоге",
+                body=f"{user.first_name or user.username or user.telegram_id}: {item.name} — {item.price:,} LDCoin. Открой админ-панель для решения.",
+            ))
+        db.add(Notification(
+            user_id=user.id, category="catalog_request",
+            title="Запрос отправлен владельцу",
+            body=f"Запрос «{item.name}» ожидает решения владельца. Монеты пока не списаны.",
+        ))
+        log_event(db, user.id, "catalog_request")
+        db.commit()
+        return {"ok": True, "request_pending": True, "item": item.name,
+                "message": "Запрос отправлен владельцу. Монеты спишутся только после одобрения."}
+
     system = ensure_system_wallet(db)
     try:
         post_transaction(db, "shop_purchase", [(user.wallet, -item.price), (system, item.price)], user.id, f"Покупка: {item.name}")
@@ -202,11 +248,76 @@ def buy_shop_item(item_key: str, user: User = Depends(current_user), db: Session
         else:
             db.add(InventoryItem(user_id=user.id, item_key=item.item_key, name=item.name, quantity=1))
         log_event(db, user.id, "shop_purchase")
+        db.add(Notification(
+            user_id=user.id, category="purchase",
+            title="Покупка оформлена",
+            body=f"«{item.name}» добавлено в инвентарь. Для применения услуги обратись к администрации сообщества.",
+        ))
         db.commit()
         return {"ok": True, "item": item.name, "balance": user.wallet.balance}
     except ValueError as exc:
         db.rollback()
         raise HTTPException(400, str(exc))
+
+@router.get("/admin/catalog-requests")
+def admin_catalog_requests(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    require_owner_only(user)
+    rows = db.execute(
+        select(CatalogRequest, User).join(User, User.id == CatalogRequest.user_id)
+        .order_by(CatalogRequest.created_at.desc()).limit(100)
+    ).all()
+    return [{
+        "id": request.id, "telegram_id": member.telegram_id,
+        "username": member.username, "name": member.first_name,
+        "item_key": request.item_key, "item_name": request.item_name,
+        "price": request.price, "status": request.status,
+        "created_at": request.created_at.isoformat(),
+    } for request, member in rows]
+
+@router.post("/admin/catalog-requests/{request_id}/review")
+def review_catalog_request(request_id: str, body: CatalogReviewBody,
+                           user: User = Depends(current_user), db: Session = Depends(get_db)):
+    require_owner_only(user)
+    request = db.scalar(select(CatalogRequest).where(CatalogRequest.id == request_id))
+    if request is None:
+        raise HTTPException(404, "Запрос не найден")
+    if request.status != "pending":
+        raise HTTPException(409, "Этот запрос уже рассмотрен")
+    member = db.get(User, request.user_id)
+    if member is None:
+        raise HTTPException(404, "Пользователь не найден")
+    if body.approved:
+        if member.wallet.balance < request.price:
+            raise HTTPException(400, "У пользователя больше недостаточно монет для покупки.")
+        item = db.scalar(select(ShopItem).where(ShopItem.item_key == request.item_key))
+        if item is None:
+            raise HTTPException(404, "Товар больше не существует")
+        system = ensure_system_wallet(db)
+        try:
+            post_transaction(db, "shop_purchase", [(member.wallet, -request.price), (system, request.price)],
+                             user.id, f"Одобрена покупка: {request.item_name}")
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(400, str(exc))
+        owned = db.scalar(select(InventoryItem).where(
+            InventoryItem.user_id == member.id, InventoryItem.item_key == request.item_key
+        ))
+        if owned:
+            owned.quantity += 1
+        else:
+            db.add(InventoryItem(user_id=member.id, item_key=request.item_key,
+                                 name=request.item_name, quantity=1))
+        request.status = "approved"
+        message = f"Владелец одобрил запрос «{request.item_name}». Списано {request.price:,} LDCoin. Обратись к администрации для дальнейшего оформления."
+    else:
+        request.status = "rejected"
+        message = f"Владелец отклонил запрос «{request.item_name}». Монеты не списывались."
+    request.reviewed_by = user.telegram_id
+    request.reviewed_at = datetime.now(timezone.utc)
+    db.add(Notification(user_id=member.id, category="catalog_request",
+                        title="Решение по запросу", body=message))
+    db.commit()
+    return {"ok": True, "status": request.status}
 
 @router.post("/friends/request")
 def request_friend(body: FriendRequestBody, user: User = Depends(current_user), db: Session = Depends(get_db)):
