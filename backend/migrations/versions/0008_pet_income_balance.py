@@ -11,7 +11,7 @@ depends_on = None
 def upgrade():
     # Update existing pets as well as the defaults used for newly hatched pets.
     op.execute(sa.text("""
-        UPDATE pets
+        UPDATE user_pets
         SET income_per_hour = CASE rarity
             WHEN 'ordinary' THEN 150
             WHEN 'uncommon' THEN 300
@@ -25,7 +25,7 @@ def upgrade():
 
 def downgrade():
     op.execute(sa.text("""
-        UPDATE pets
+        UPDATE user_pets
         SET income_per_hour = CASE rarity
             WHEN 'ordinary' THEN 5
             WHEN 'uncommon' THEN 10
