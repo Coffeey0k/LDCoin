@@ -13,11 +13,11 @@ def upgrade():
     op.execute(sa.text("""
         UPDATE pets
         SET income_per_hour = CASE rarity
-            WHEN 'ordinary' THEN 25
-            WHEN 'uncommon' THEN 50
-            WHEN 'rare' THEN 100
-            WHEN 'epic' THEN 200
-            WHEN 'legendary' THEN 400
+            WHEN 'ordinary' THEN 150
+            WHEN 'uncommon' THEN 300
+            WHEN 'rare' THEN 600
+            WHEN 'epic' THEN 1200
+            WHEN 'legendary' THEN 2400
             ELSE income_per_hour
         END
     """))
