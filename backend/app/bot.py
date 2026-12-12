@@ -8,7 +8,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.filters import Command, CommandStart
 from sqlalchemy import select, func
-from .models import User, Wallet, InventoryItem, UsageEvent, Pet, WorkState, ShopItem
+from .models import User, Wallet, InventoryItem, UsageEvent, Pet, WorkState, ShopItem, CatalogRequest, Notification
 from aiogram.types import (
     CallbackQuery,
     ErrorEvent,
@@ -534,12 +534,41 @@ async def native_shop_buy(callback: CallbackQuery):
             await callback.message.answer("Товар больше не доступен.");return
         if user.wallet.balance<item.price:
             await callback.message.answer("Недостаточно LDCoin.");return
+        if item.category=="service_request":
+            pending=db.scalar(select(CatalogRequest).where(
+                CatalogRequest.user_id==user.id,
+                CatalogRequest.item_key==item.item_key,
+                CatalogRequest.status=="pending",
+            ))
+            if pending:
+                await callback.message.answer("У тебя уже есть ожидающий рассмотрения запрос на эту услугу.")
+                return
+            request=CatalogRequest(user_id=user.id,item_key=item.item_key,item_name=item.name,price=item.price,status="pending")
+            db.add(request)
+            owner=db.scalar(select(User).where(User.telegram_id==settings.owner_id)) if settings.owner_id else None
+            if owner:
+                db.add(Notification(user_id=owner.id,category="catalog_request",title="Новый запрос в каталоге",
+                    body=f"{user.first_name or user.username or user.telegram_id}: {item.name} — {item.price:,} LDCoin. Открой админ-панель для решения."))
+            db.add(Notification(user_id=user.id,category="catalog_request",title="Запрос отправлен владельцу",
+                body=f"Запрос «{item.name}» ожидает решения владельца. Монеты пока не списаны."))
+            log_event(db,user.id,"catalog_request","telegram")
+            db.commit()
+            try:
+                if settings.owner_id:
+                    await callback.bot.send_message(settings.owner_id,
+                        f"📨 Новый запрос LDCoin: {item.name}\nПользователь: {user.first_name or user.username or user.telegram_id}\nЦена: {item.price:,} LDCoin\nЗапрос можно рассмотреть в админ-панели Mini App.")
+            except Exception:
+                logger.exception("Не удалось уведомить владельца о запросе каталога")
+            await callback.message.answer("Запрос отправлен владельцу. Монеты спишутся только после одобрения.",reply_markup=menu(callback.from_user.id))
+            return
         system=ensure_system_wallet(db)
         post_transaction(db,"shop_purchase",[(user.wallet,-item.price),(system,item.price)],user.id,"Покупка: "+item.name)
         inventory=db.scalar(select(InventoryItem).where(InventoryItem.user_id==user.id,InventoryItem.item_key==key))
         if inventory: inventory.quantity+=1
         else: db.add(InventoryItem(user_id=user.id,item_key=key,name=item.name,quantity=1))
         log_event(db,user.id,"shop_purchase","telegram")
+        db.add(Notification(user_id=user.id,category="purchase",title="Покупка оформлена",
+            body=f"«{item.name}» добавлено в инвентарь. Для применения услуги обратись к администрации сообщества."))
         db.commit()
         await callback.message.answer(f"Куплено: {item.name}. Остаток: {user.wallet.balance:,} LDCoin".replace(","," "),reply_markup=menu(callback.from_user.id))
 
