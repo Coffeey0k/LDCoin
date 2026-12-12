@@ -65,6 +65,8 @@ async function home() {
       '<button class="home-tile" data-open-section="friends"><span class="tile-icon">👥</span>Друзья</button>'+
       '<button class="home-tile" data-open-section="quests"><span class="tile-icon">📋</span>Задания</button>'+
       '<button class="home-tile" data-open-section="settings"><span class="tile-icon">🎨</span>Темы</button>'+
+      '<button class="home-tile" data-open-section="inventory"><span class="tile-icon">🎒</span>Инвентарь</button>'+
+      '<button class="home-tile" data-open-section="notifications"><span class="tile-icon">🔔</span>Уведомления</button>'+
     '</div>'+
     '<article class="profile-hero"><div class="username">@'+esc(m.username||m.name||"user")+'</div><div class="big-balance">'+Number(m.balance).toLocaleString("ru-RU")+' 🪙</div><div class="profile-pills"><span>🏆 Топ #'+esc(p.rank)+'</span><span>🐾 Питомцы: '+Number(m.active_pets||0)+'</span></div></article>'+
     '<article class="stat-card"><strong>Профессия</strong><span>'+(job?esc(job.name)+' · Уровень '+esc(m.job_level||1):'Пока не выбрана')+'</span><small>'+(job?Number(job.salary).toLocaleString("ru-RU")+' LDCoin за смену':'Выбери профессию в разделе «Работа».')+'</small></article>'+
