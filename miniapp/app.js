@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 let me = null;
 let activeSection = "home";
 const titles = {
-  home:"Lavender Dream", games:"Игры", catalog:"Магазин", transfers:"Переводы", profile:"Профиль", pets:"Питомцы", jobs:"Работа", settings:"Настройки", admin:"Админ-панель"
+  home:"Lavender Dream", games:"Игры", catalog:"Каталог", transfers:"Переводы", profile:"Профиль", pets:"Питомцы", jobs:"Работа", settings:"Настройки", admin:"Админ-панель"
 };
 const THEME_OPTIONS = [{"key":"lavender","name":"Lavender Dream","description":"Фирменное оформление LDCoin","bg":"#14112b","surface":"#1e1a3f","accent":"#8b5cf6"},{"key":"dark","name":"Тёмная","description":"Альтернативная цветовая палитра","bg":"#1a1a1f","surface":"#26262c","accent":"#6b7280"},{"key":"light","name":"Светлая","description":"Альтернативная цветовая палитра","bg":"#f4f1ff","surface":"#ffffff","accent":"#7c3aed"},{"key":"neon","name":"Неоновая","description":"Альтернативная цветовая палитра","bg":"#0a0015","surface":"#14002b","accent":"#ff00ff"},{"key":"autumn","name":"Осенняя","description":"Альтернативная цветовая палитра","bg":"#2b1810","surface":"#3d2218","accent":"#8b1e1e"},{"key":"azure","name":"Лазурная","description":"Альтернативная цветовая палитра","bg":"#0a2540","surface":"#0f3457","accent":"#0284c7"},{"key":"sand","name":"Песочная","description":"Альтернативная цветовая палитра","bg":"#f5e6c8","surface":"#faf0d7","accent":"#c19a6b"},{"key":"white","name":"Белая (райская)","description":"Альтернативная цветовая палитра","bg":"#fef8ff","surface":"#ffffff","accent":"#c4b5fd"},{"key":"green","name":"Зелёная","description":"Альтернативная цветовая палитра","bg":"#1a2416","surface":"#24331d","accent":"#4d7c0f"},{"key":"hell","name":"Адская","description":"Альтернативная цветовая палитра","bg":"#1a0000","surface":"#2b0808","accent":"#dc2626"},{"key":"orange","name":"Чёрно-оранжевая","description":"Альтернативная цветовая палитра","bg":"#0a0a0a","surface":"#1a1a1a","accent":"#ff6b00"},{"key":"paper","name":"Бумажная (крафт)","description":"Альтернативная цветовая палитра","bg":"#d9c9a3","surface":"#ebdcb8","accent":"#a67c52"},{"key":"glass","name":"Стеклянная","description":"Полупрозрачные панели и мягкое размытие","bg":"#1e3a5f","surface":"rgba(255,255,255,0.1)","accent":"#4a90e2"},{"key":"pixel","name":"Пиксельная","description":"Пиксельный стиль с угловатыми карточками","bg":"#0d0221","surface":"#1a0a3e","accent":"#ff2e63"},{"key":"terminal","name":"Ретро-терминал","description":"Моноширинный стиль терминала","bg":"#0a0e0a","surface":"#0f140f","accent":"#00ff41"},{"key":"ice","name":"Ледяная","description":"Альтернативная цветовая палитра","bg":"#0c1a2b","surface":"#122a44","accent":"#38bdf8"},{"key":"graphite","name":"Графитовая","description":"Альтернативная цветовая палитра","bg":"#18181b","surface":"#27272a","accent":"#52525b"},{"key":"rgb","name":"RGB","description":"Альтернативная цветовая палитра","bg":"#0a0015","surface":"#1a0030","accent":"#ff00ff"},{"key":"ocean","name":"Океаническая глубина","description":"Альтернативная цветовая палитра","bg":"#0a1e3c","surface":"rgba(10, 60, 100, 0.6)","accent":"#0088cc"}];
 
@@ -79,6 +79,24 @@ async function home() {
   }
 }
 
+async function renderCatalog(tab="services") {
+  const [eggs,items] = await Promise.all([api("/eggs"),api("/shop")]);
+  const services = items.filter(item => item.category === "service" || item.category === "service_request");
+  const tabs = '<div class="actions catalog-tabs">'+
+    '<button class="action '+(tab==="services"?'primary':'')+'" data-catalog-tab="services">🛍️ Услуги</button>'+
+    '<button class="action '+(tab==="eggs"?'primary':'')+'" data-catalog-tab="eggs">🥚 Яйца питомцев</button>'+
+  '</div>';
+  if (tab === "eggs") {
+    $("content").innerHTML = tabs+
+      '<div class="section-head"><h2>🥚 Яйца питомцев</h2><small>Выбери яйцо, чтобы получить случайного питомца.</small></div>'+
+      '<div class="stats-grid">'+eggs.map(x=>'<article class="stat-card"><strong>'+esc(x.name)+'</strong><span>'+Number(x.price).toLocaleString("ru-RU")+' 🪙</span><small>'+(x.hidden?"Содержимое неизвестно до покупки":x.odds.map(o=>esc(o.name)+" — "+o.chance+"%").join("<br>"))+'</small><button class="action primary" data-action="egg-buy" data-key="'+esc(x.key)+'">Купить и открыть</button></article>').join("")+'</div>';
+    return;
+  }
+  $("content").innerHTML = tabs+
+    '<div class="section-head"><h2>🛍️ Услуги и возможности</h2><small>Покупки сохраняются в инвентаре. Запросы на разбан и админку рассматривает владелец.</small></div>'+
+    '<div class="stats-grid">'+(services.length?services.map(item=>'<article class="stat-card"><strong>'+esc(item.name)+'</strong><span>'+Number(item.price).toLocaleString("ru-RU")+' LDCoin</span><small>'+esc(item.description||"")+'</small><button class="action primary" data-action="shop-buy" data-key="'+esc(item.key)+'">'+(item.category==="service_request"?"Отправить запрос":"Купить")+'</button></article>').join(""):empty("Каталог услуг пока пуст."))+'</div>';
+}
+
 async function renderSection(section) {
   if (section === "home") return home();
 
@@ -87,11 +105,7 @@ async function renderSection(section) {
     $("content").innerHTML = '<div class="section-head"><h2>🎮 Игры</h2><small>Без ставок и потери монет. Повторный запуск каждой игры — через час.</small></div><div class="stats-grid">'+rows.map(g=>'<article class="stat-card"><strong>'+esc(g.name)+'</strong><small>'+esc(g.description)+'</small><button class="action primary" data-action="game-play" data-game="'+esc(g.key)+'">Играть</button></article>').join("")+'</div>';
     return;
   }
-  if (section === "catalog") {
-    const [eggs,items] = await Promise.all([api("/eggs"),api("/shop")]);
-    $("content").innerHTML = '<div class="section-head"><h2>🥚 Яйца LDCoin</h2><small>⚪ 70% обычный · 🟢 15% необычный · 🔵 7% редкий · 🟣 6% эпический · 🟡 2% легендарный</small></div><div class="stats-grid">'+eggs.map(x=>'<article class="stat-card"><strong>'+esc(x.name)+'</strong><span>'+Number(x.price).toLocaleString("ru-RU")+' 🪙</span><small>'+(x.hidden?"Содержимое неизвестно до покупки":x.odds.map(o=>esc(o.name)+" — "+o.chance+"%").join("<br>"))+'</small><button class="action primary" data-action="egg-buy" data-key="'+esc(x.key)+'">Купить и открыть</button></article>').join("")+'</div><div class="section-head"><h2>📦 Товары</h2></div><div class="stats-grid">'+(items.length?items.map(p=>'<article class="stat-card"><strong>'+esc(p.name)+'</strong><small>'+Number(p.price).toLocaleString("ru-RU")+' 🪙</small><button class="action" data-action="shop-buy" data-key="'+esc(p.key)+'">Купить</button></article>').join(""):empty("Каталог товаров пока пуст."))+'</div>';
-    return;
-  }
+  if (section === "catalog") return renderCatalog("services");
   if (section === "transfers") {
     $("content").innerHTML = '<div class="section-head"><h2>💸 Перевод LDCoin</h2><small>Лимит одного перевода — 200 000 монет.</small></div><form id="transfer-form" class="actions"><input id="recipient" type="number" min="1" placeholder="Telegram ID получателя" required><input id="amount" type="number" min="1" max="200000" placeholder="Сумма" required><button class="action primary" type="submit">Перевести ↗</button></form>';
     return;
@@ -187,6 +201,7 @@ async function showAdmin() {
 $("content").addEventListener("click", async e => {
   const button = e.target.closest("button");
   if (!button) return;
+  if (button.dataset.catalogTab) { await renderCatalog(button.dataset.catalogTab); return; }
   const id = button.id;
   const action = button.dataset.action;
   if (button.dataset.openSection) { openSection(button.dataset.openSection); return; }
@@ -199,7 +214,7 @@ $("content").addEventListener("click", async e => {
     else if (id === "retry-btn") await load();
     else if (action === "job-select") { await api("/jobs/select",{method:"POST",body:JSON.stringify({job_key:button.dataset.key})}); notice("Профессия выбрана.","success"); await openSection("jobs"); }
     else if (action === "pet-toggle") { await api("/pets/"+encodeURIComponent(button.dataset.id)+"/toggle",{method:"POST"}); notice("Состояние питомца обновлено.","success"); await openSection("profile"); }
-    else if (action === "shop-buy") { const r=await api("/shop/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice("Покупка выполнена: "+r.item,"success"); await openSection("catalog"); }
+    else if (action === "shop-buy") { const r=await api("/shop/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice(r.message || ("Покупка выполнена: "+r.item),"success"); await openSection("catalog"); }
     else if (action === "egg-buy") { const r=await api("/eggs/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice("Из яйца появился питомец: "+r.pet+"!","success"); await openSection("catalog"); }
     else if (action === "user-balance") { const r=await api("/admin/users/"+button.dataset.id); notice((r.username?"@"+r.username:r.name)+" · "+Number(r.balance).toLocaleString("ru-RU")+" LDCoin · "+r.status,"success"); }
     else if (action === "user-status") { const banned=button.dataset.status!=="active"; await api("/admin/"+(banned?"unban/":"ban/")+button.dataset.id,{method:"POST"}); notice(banned?"Пользователь разблокирован.":"Пользователь заблокирован.","success"); await showAdmin(); }
