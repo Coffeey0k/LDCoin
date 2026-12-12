@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 let me = null;
 let activeSection = "home";
 const titles = {
-  home:"Lavender Dream", games:"Игры", catalog:"Каталог", transfers:"Переводы", profile:"Профиль", pets:"Питомцы", jobs:"Работа", settings:"Настройки", admin:"Админ-панель"
+  home:"Lavender Dream", games:"Игры", catalog:"Каталог", transfers:"Переводы", profile:"Профиль", pets:"Питомцы", jobs:"Работа", friends:"Друзья", inventory:"Инвентарь", market:"Рынок", quests:"Задания", notifications:"Уведомления", settings:"Настройки", admin:"Админ-панель"
 };
 const THEME_OPTIONS = [{"key":"lavender","name":"Lavender Dream","description":"Фирменное оформление LDCoin","bg":"#14112b","surface":"#1e1a3f","accent":"#8b5cf6"},{"key":"dark","name":"Тёмная","description":"Альтернативная цветовая палитра","bg":"#1a1a1f","surface":"#26262c","accent":"#6b7280"},{"key":"light","name":"Светлая","description":"Альтернативная цветовая палитра","bg":"#f4f1ff","surface":"#ffffff","accent":"#7c3aed"},{"key":"neon","name":"Неоновая","description":"Альтернативная цветовая палитра","bg":"#0a0015","surface":"#14002b","accent":"#ff00ff"},{"key":"autumn","name":"Осенняя","description":"Альтернативная цветовая палитра","bg":"#2b1810","surface":"#3d2218","accent":"#8b1e1e"},{"key":"azure","name":"Лазурная","description":"Альтернативная цветовая палитра","bg":"#0a2540","surface":"#0f3457","accent":"#0284c7"},{"key":"sand","name":"Песочная","description":"Альтернативная цветовая палитра","bg":"#f5e6c8","surface":"#faf0d7","accent":"#c19a6b"},{"key":"white","name":"Белая (райская)","description":"Альтернативная цветовая палитра","bg":"#fef8ff","surface":"#ffffff","accent":"#c4b5fd"},{"key":"green","name":"Зелёная","description":"Альтернативная цветовая палитра","bg":"#1a2416","surface":"#24331d","accent":"#4d7c0f"},{"key":"hell","name":"Адская","description":"Альтернативная цветовая палитра","bg":"#1a0000","surface":"#2b0808","accent":"#dc2626"},{"key":"orange","name":"Чёрно-оранжевая","description":"Альтернативная цветовая палитра","bg":"#0a0a0a","surface":"#1a1a1a","accent":"#ff6b00"},{"key":"paper","name":"Бумажная (крафт)","description":"Альтернативная цветовая палитра","bg":"#d9c9a3","surface":"#ebdcb8","accent":"#a67c52"},{"key":"glass","name":"Стеклянная","description":"Полупрозрачные панели и мягкое размытие","bg":"#1e3a5f","surface":"rgba(255,255,255,0.1)","accent":"#4a90e2"},{"key":"pixel","name":"Пиксельная","description":"Пиксельный стиль с угловатыми карточками","bg":"#0d0221","surface":"#1a0a3e","accent":"#ff2e63"},{"key":"terminal","name":"Ретро-терминал","description":"Моноширинный стиль терминала","bg":"#0a0e0a","surface":"#0f140f","accent":"#00ff41"},{"key":"ice","name":"Ледяная","description":"Альтернативная цветовая палитра","bg":"#0c1a2b","surface":"#122a44","accent":"#38bdf8"},{"key":"graphite","name":"Графитовая","description":"Альтернативная цветовая палитра","bg":"#18181b","surface":"#27272a","accent":"#52525b"},{"key":"rgb","name":"RGB","description":"Альтернативная цветовая палитра","bg":"#0a0015","surface":"#1a0030","accent":"#ff00ff"},{"key":"ocean","name":"Океаническая глубина","description":"Альтернативная цветовая палитра","bg":"#0a1e3c","surface":"rgba(10, 60, 100, 0.6)","accent":"#0088cc"}];
 
@@ -57,10 +57,14 @@ async function home() {
   $("content").innerHTML =
     '<h2 class="section-head">Lavender Dream</h2>'+
     '<div class="home-tiles">'+
-      '<button class="home-tile" data-open-section="catalog"><span class="tile-icon">🛒</span>Магазин</button>'+
+      '<button class="home-tile" data-open-section="catalog"><span class="tile-icon">🛒</span>Каталог</button>'+
       '<button class="home-tile" data-open-section="transfers"><span class="tile-icon">💸</span>Переводы</button>'+
       '<button class="home-tile" data-open-section="jobs"><span class="tile-icon">💼</span>Работа</button>'+
-      '<button class="home-tile" data-open-section="games"><span class="tile-icon">🎡</span>Колесо</button>'+
+      '<button class="home-tile" data-open-section="games"><span class="tile-icon">🎮</span>Игры</button>'+
+      '<button class="home-tile" data-open-section="pets"><span class="tile-icon">🐾</span>Питомцы</button>'+
+      '<button class="home-tile" data-open-section="friends"><span class="tile-icon">👥</span>Друзья</button>'+
+      '<button class="home-tile" data-open-section="quests"><span class="tile-icon">📋</span>Задания</button>'+
+      '<button class="home-tile" data-open-section="settings"><span class="tile-icon">🎨</span>Темы</button>'+
     '</div>'+
     '<article class="profile-hero"><div class="username">@'+esc(m.username||m.name||"user")+'</div><div class="big-balance">'+Number(m.balance).toLocaleString("ru-RU")+' 🪙</div><div class="profile-pills"><span>🏆 Топ #'+esc(p.rank)+'</span><span>🐾 Питомцы: '+Number(m.active_pets||0)+'</span></div></article>'+
     '<article class="stat-card"><strong>Профессия</strong><span>'+(job?esc(job.name)+' · Уровень '+esc(m.job_level||1):'Пока не выбрана')+'</span><small>'+(job?Number(job.salary).toLocaleString("ru-RU")+' LDCoin за смену':'Выбери профессию в разделе «Работа».')+'</small></article>'+
