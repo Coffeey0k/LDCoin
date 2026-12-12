@@ -5,10 +5,10 @@ import random
 from datetime import datetime, timedelta, timezone
 
 from aiogram import Bot, Dispatcher, F
-from aiogram.exceptions import TelegramUnauthorizedError
+from aiogram.exceptions import TelegramUnauthorizedError, TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from sqlalchemy import select, func
-from .models import User, Wallet, InventoryItem, UsageEvent, Pet, WorkState, ShopItem, CatalogRequest, Notification
+from .models import User, Wallet, InventoryItem, UsageEvent, Pet, WorkState, ShopItem, CatalogRequest, Notification, BotMessage
 from aiogram.types import (
     CallbackQuery,
     ErrorEvent,
@@ -16,7 +16,6 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     Message,
     MenuButtonWebApp,
-    ReplyKeyboardRemove,
     WebAppInfo,
 )
 
@@ -133,6 +132,84 @@ async def callback_owner_check(callback: CallbackQuery):
     # CallbackQuery is a frozen Pydantic model. Never assign to callback.data.
     return True
 
+
+async def show_user_message(bot, chat_id: int, user_id: int, text: str, reply_markup=None, current_message: Message | None = None):
+    """Edit one persistent bot response per Telegram chat and user."""
+    with SessionLocal() as db:
+        saved = db.get(BotMessage, (chat_id, user_id))
+        saved_message_id = saved.message_id if saved else None
+
+    candidates = []
+    if current_message is not None:
+        candidates.append(current_message.message_id)
+    if saved_message_id is not None and saved_message_id not in candidates:
+        candidates.append(saved_message_id)
+
+    for message_id in candidates:
+        try:
+            await bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=message_id,
+                text=text,
+                reply_markup=reply_markup,
+            )
+            with SessionLocal() as db:
+                row = db.get(BotMessage, (chat_id, user_id))
+                if row is None:
+                    db.add(BotMessage(chat_id=chat_id, user_id=user_id, message_id=message_id))
+                else:
+                    row.message_id = message_id
+                db.commit()
+            return
+        except TelegramBadRequest as exc:
+            error = str(exc).lower()
+            if "message is not modified" in error:
+                with SessionLocal() as db:
+                    row = db.get(BotMessage, (chat_id, user_id))
+                    if row is None:
+                        db.add(BotMessage(chat_id=chat_id, user_id=user_id, message_id=message_id))
+                    else:
+                        row.message_id = message_id
+                    db.commit()
+                return
+            if not any(marker in error for marker in (
+                "message to edit not found",
+                "message can't be edited",
+                "message_id_invalid",
+                "there is no text in the message to edit",
+            )):
+                raise
+
+    sent = await bot.send_message(chat_id=chat_id, text=text, reply_markup=reply_markup)
+    with SessionLocal() as db:
+        row = db.get(BotMessage, (chat_id, user_id))
+        if row is None:
+            db.add(BotMessage(chat_id=chat_id, user_id=user_id, message_id=sent.message_id))
+        else:
+            row.message_id = sent.message_id
+        db.commit()
+
+
+async def show_for_message(message: Message, text: str, reply_markup=None):
+    if not message.from_user:
+        return await show_for_message(message, text, reply_markup=reply_markup)
+    return await show_user_message(
+        message.bot, message.chat.id, message.from_user.id, text, reply_markup
+    )
+
+
+async def show_for_callback(callback: CallbackQuery, text: str, reply_markup=None):
+    if not isinstance(callback.message, Message):
+        return
+    return await show_user_message(
+        callback.message.bot,
+        callback.message.chat.id,
+        callback.from_user.id,
+        text,
+        reply_markup,
+        current_message=callback.message,
+    )
+
 def menu(user_id: int | None = None):
     """Native Telegram menu with an admin entry visible only to authorized users."""
     rows = [
@@ -214,8 +291,7 @@ async def start(message: Message):
         db.commit()
         name = user.first_name or "пользователь"
         # Remove the persistent keyboard left by older bot versions.
-        await message.answer("Меню обновлено.", reply_markup=ReplyKeyboardRemove())
-        await message.answer(
+        await show_for_message(message, 
             seasonal_message(
                 f"Добро пожаловать в LDCoin 2.0, {name}!",
                 "Выбирай действие на кнопках под этим сообщением.\n"
@@ -237,12 +313,12 @@ async def group_start(message: Message):
                 "/work — зарплата\n/profile — профиль\n/top — рейтинг\n"
                 "/games — игры\n/catalog — каталог\n"
                 "Переводы и личные настройки доступны в личном чате с ботом.")
-        await message.answer(seasonal_message("🏝 LDCoin в этой группе", body), reply_markup=menu(user.telegram_id))
+        await show_for_message(message, seasonal_message("🏝 LDCoin в этой группе", body), reply_markup=menu(user.telegram_id))
 
 
 @dp.message(Command("help"))
 async def help_command(message: Message):
-    await message.answer(
+    await show_for_message(message, 
         seasonal_message(
             "Команды LDCoin",
             "/start — открыть меню\n"
@@ -265,10 +341,10 @@ async def bank(message: Message):
             amount = claim_bank(db, user)
             db.commit()
             body = f"Начислено: {amount} LD Coin.\nБаланс: {user.wallet.balance:,} LD".replace(",", " ")
-            await message.answer(seasonal_message("🏦 Банк", body), reply_markup=menu(user.telegram_id))
+            await show_for_message(message, seasonal_message("🏦 Банк", body), reply_markup=menu(user.telegram_id))
         except ValueError as exc:
             db.rollback()
-            await message.answer(seasonal_message("Банк пока недоступен", str(exc)), reply_markup=menu(user.telegram_id))
+            await show_for_message(message, seasonal_message("Банк пока недоступен", str(exc)), reply_markup=menu(user.telegram_id))
 
 
 @dp.message(Command("balance"))
@@ -278,7 +354,7 @@ async def balance(message: Message):
         user = load_user(message, db)
         db.commit()
         body = f"Твой баланс: {user.wallet.balance:,} LD Coin".replace(",", " ")
-        await message.answer(seasonal_message("💜 Кошелёк", body), reply_markup=menu(message.from_user.id if message.from_user else None))
+        await show_for_message(message, seasonal_message("💜 Кошелёк", body), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(Command("work"))
@@ -289,13 +365,13 @@ async def work(message: Message):
         try:
             amount = claim_work(db, user)
             db.commit()
-            await message.answer(
+            await show_for_message(message, 
                 seasonal_message("💼 Рабочая смена завершена", f"Получено: {amount:,} LD Coin".replace(",", " ")),
                 reply_markup=menu(message.from_user.id if message.from_user else None),
             )
         except ValueError as exc:
             db.rollback()
-            await message.answer(seasonal_message("Смена пока недоступна", str(exc)), reply_markup=menu(message.from_user.id if message.from_user else None))
+            await show_for_message(message, seasonal_message("Смена пока недоступна", str(exc)), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(Command("profile"))
@@ -317,7 +393,7 @@ async def profile(message: Message):
             f"Сыграно игр: {games}\n"
             f"Покупки:\n{owned}"
         ).replace(",", " ")
-        await message.answer(
+        await show_for_message(message, 
             seasonal_message(f"👤 {user.profile.display_name or user.first_name}", body),
             reply_markup=menu(message.from_user.id if message.from_user else None),
         )
@@ -358,11 +434,11 @@ async def menu_callback(callback: CallbackQuery):
                 title = f"👤 {user.profile.display_name or user.first_name}"
             else:
                 return
-            await callback.message.answer(seasonal_message(title, body), reply_markup=menu(callback.from_user.id))
+            await show_for_callback(callback, seasonal_message(title, body), reply_markup=menu(callback.from_user.id))
         except ValueError as exc:
             db.rollback()
             title = "Действие пока недоступно"
-            await callback.message.answer(seasonal_message(title, str(exc)), reply_markup=menu(callback.from_user.id))
+            await show_for_callback(callback, seasonal_message(title, str(exc)), reply_markup=menu(callback.from_user.id))
 
 
 
@@ -378,27 +454,27 @@ async def native_navigation(callback: CallbackQuery):
     with SessionLocal() as db:
         user=load_callback_user(callback,db)
         if user.status!="active":
-            await callback.message.answer("Доступ к LDCoin ограничен.")
+            await show_for_callback(callback, "Доступ к LDCoin ограничен.")
             return
         if section=="home":
             rows=db.execute(select(User,Wallet.balance).join(Wallet,Wallet.user_id==User.id)
                 .where(User.status=="active").order_by(Wallet.balance.desc()).limit(10)).all()
             lines=[f"{['🥇','🥈','🥉'][i] if i<3 else str(i+1)+'.'} {('@'+u.username) if u.username else u.first_name} — {balance:,} 🪙".replace(","," ") for i,(u,balance) in enumerate(rows)]
-            await callback.message.answer(seasonal_message("🏝 Lavender Dream",f"Баланс: {user.wallet.balance:,} LDCoin\n\n🏆 Топ игроков\n"+("\n".join(lines) or "Пока нет игроков.")),reply_markup=menu(callback.from_user.id))
+            await show_for_callback(callback, seasonal_message("🏝 Lavender Dream",f"Баланс: {user.wallet.balance:,} LDCoin\n\n🏆 Топ игроков\n"+("\n".join(lines) or "Пока нет игроков.")),reply_markup=menu(callback.from_user.id))
         elif section=="games":
-            await callback.message.answer(seasonal_message("🎮 Игры","Выбери игру. У каждой игры отдельное ограничение на повторный запуск — один час."),reply_markup=back_keyboard(game_menu(user.telegram_id), user.telegram_id))
+            await show_for_callback(callback, seasonal_message("🎮 Игры","Выбери игру. У каждой игры отдельное ограничение на повторный запуск — один час."),reply_markup=back_keyboard(game_menu(user.telegram_id), user.telegram_id))
         elif section=="catalog":
             items=db.scalars(select(ShopItem).where(ShopItem.active.is_(True)).order_by(ShopItem.price.asc())).all()
             rows=[[InlineKeyboardButton(text=f"{item.name} · {item.price:,} 🪙".replace(","," "),callback_data="shop:"+item.item_key)] for item in items]
-            await callback.message.answer(seasonal_message("🛍️ Каталог услуг","Покупки добавляются в инвентарь. Запросы на разбан и админку рассматривает владелец; монеты списываются только после одобрения."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
+            await show_for_callback(callback, seasonal_message("🛍️ Каталог услуг","Покупки добавляются в инвентарь. Запросы на разбан и админку рассматривает владелец; монеты списываются только после одобрения."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
         elif section=="eggs":
-            await callback.message.answer(seasonal_message("🥚 Яйца питомцев","Выбери яйцо, чтобы получить питомца."),reply_markup=back_keyboard(egg_menu(user.telegram_id), user.telegram_id))
+            await show_for_callback(callback, seasonal_message("🥚 Яйца питомцев","Выбери яйцо, чтобы получить питомца."),reply_markup=back_keyboard(egg_menu(user.telegram_id), user.telegram_id))
         elif section=="pets":
             pets=db.scalars(select(Pet).where(Pet.user_id==user.id)).all()
             rows=[[InlineKeyboardButton(text=("⏸ " if pet.active else "▶️ ")+pet.name,callback_data="pet:"+pet.id)] for pet in pets]
-            await callback.message.answer(seasonal_message("🐾 Мои питомцы","\n".join(f"{pet.name} · {pet.rarity} · {pet.income_per_hour} LDCoin/ч" for pet in pets) or "Питомцев пока нет."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
+            await show_for_callback(callback, seasonal_message("🐾 Мои питомцы","\n".join(f"{pet.name} · {pet.rarity} · {pet.income_per_hour} LDCoin/ч" for pet in pets) or "Питомцев пока нет."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
         elif section=="transfers":
-            await callback.message.answer("💸 Переводы\nФормат: /transfer TELEGRAM_ID СУММА\nЛимит одного перевода — 200 000 LDCoin.",reply_markup=menu(callback.from_user.id))
+            await show_for_callback(callback, "💸 Переводы\nФормат: /transfer TELEGRAM_ID СУММА\nЛимит одного перевода — 200 000 LDCoin.",reply_markup=menu(callback.from_user.id))
         elif section=="profile":
             rank=(db.scalar(select(func.count(User.id)).join(Wallet,Wallet.user_id==User.id).where(Wallet.balance>user.wallet.balance,User.status=="active")) or 0)+1
             games=db.scalar(select(func.count(UsageEvent.id)).where(UsageEvent.user_id==user.id,UsageEvent.event_type.like("game_%"))) or 0
@@ -407,13 +483,13 @@ async def native_navigation(callback: CallbackQuery):
             body=f"@{user.username or user.first_name}\n🪙 Баланс: {user.wallet.balance:,} LDCoin\n🏆 Место в топе: #{rank}\n🎮 Игр сыграно: {games}\n🐾 Питомцев: {len(pets)}\n🎁 Покупки: "+(", ".join(f"{x.name} ×{x.quantity}" for x in items) or "пока нет")
             pet_rows=[[InlineKeyboardButton(text=("⏸ " if pet.active else "▶️ ")+pet.name,callback_data="pet:"+pet.id)] for pet in pets]
             keyboard=back_keyboard(InlineKeyboardMarkup(inline_keyboard=pet_rows), user.telegram_id)
-            await callback.message.answer(seasonal_message("👤 Профиль",body.replace(","," ")),reply_markup=bind_keyboard(keyboard, callback.from_user.id))
+            await show_for_callback(callback, seasonal_message("👤 Профиль",body.replace(","," ")),reply_markup=bind_keyboard(keyboard, callback.from_user.id))
         elif section=="jobs":
             state=db.get(WorkState,user.id)
             lines=[f"{key} — {job['name']}: {job['salary']:,} 🪙 / {job['cooldown']} ч" for key,job in JOBS.items() if not job.get("admin_only") or is_admin_id(user.telegram_id)]
             keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=job["name"],callback_data="job:"+key)] for key,job in JOBS.items() if not job.get("admin_only") or is_admin_id(user.telegram_id)]+[[InlineKeyboardButton(text="💼 Работать",callback_data="menu:work"),InlineKeyboardButton(text="Уволиться",callback_data="job:quit")]])
             active=f"Текущая профессия: {JOBS[state.job_key]['name']} · уровень {state.level}" if state and state.job_key in JOBS else "Профессия не выбрана."
-            await callback.message.answer(seasonal_message("💼 Профессии",active+"\n\n"+ "\n".join(lines)),reply_markup=bind_keyboard(keyboard, callback.from_user.id))
+            await show_for_callback(callback, seasonal_message("💼 Профессии",active+"\n\n"+ "\n".join(lines)),reply_markup=bind_keyboard(keyboard, callback.from_user.id))
         db.commit()
 
 
@@ -429,15 +505,15 @@ async def native_game(callback: CallbackQuery):
         since=utcnow()-timedelta(hours=1)
         recent=db.scalar(select(func.count(UsageEvent.id)).where(UsageEvent.user_id==user.id,UsageEvent.event_type=="game_"+game,UsageEvent.created_at>=since)) or 0
         if recent:
-            await callback.message.answer("Эта игра снова станет доступна через час.",reply_markup=back_keyboard(game_menu(callback.from_user.id), callback.from_user.id))
+            await show_for_callback(callback, "Эта игра снова станет доступна через час.",reply_markup=back_keyboard(game_menu(callback.from_user.id), callback.from_user.id))
             return
         if game in {"coin","guess"}:
             if game=="coin":
                 keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Орёл",callback_data="gamechoice:coin:heads"),InlineKeyboardButton(text="Решка",callback_data="gamechoice:coin:tails")]])
-                await callback.message.answer("🪙 Выбери сторону монеты:",reply_markup=bind_keyboard(keyboard, callback.from_user.id))
+                await show_for_callback(callback, "🪙 Выбери сторону монеты:",reply_markup=bind_keyboard(keyboard, callback.from_user.id))
             else:
                 keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=str(n),callback_data=f"gamechoice:guess:{n}") for n in (1,2,3)],[InlineKeyboardButton(text=str(n),callback_data=f"gamechoice:guess:{n}") for n in (4,5,6)]])
-                await callback.message.answer("🃏 Угадай число от 1 до 6:",reply_markup=bind_keyboard(keyboard, callback.from_user.id))
+                await show_for_callback(callback, "🃏 Угадай число от 1 до 6:",reply_markup=bind_keyboard(keyboard, callback.from_user.id))
             return
         roll=random.randint(1,6)
         if game=="slot":
@@ -451,11 +527,11 @@ async def native_game(callback: CallbackQuery):
         elif game=="guess":
             result=f"Загаданное число: {roll}"; reward=0
         else:
-            await callback.message.answer("Игра не найдена."); return
+            await show_for_callback(callback, "Игра не найдена."); return
         credit(db,user,reward,"Награда за игру: "+game,"game_reward")
         log_event(db,user.id,"game_"+game,"telegram")
         db.commit()
-        await callback.message.answer(seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu(callback.from_user.id))
+        await show_for_callback(callback, seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu(callback.from_user.id))
 
 
 @dp.callback_query(F.data.startswith("gamechoice:"))
@@ -470,7 +546,7 @@ async def native_game_choice(callback: CallbackQuery):
         since=utcnow()-timedelta(hours=1)
         recent=db.scalar(select(func.count(UsageEvent.id)).where(UsageEvent.user_id==user.id,UsageEvent.event_type=="game_"+game,UsageEvent.created_at>=since)) or 0
         if recent:
-            await callback.message.answer("Эта игра снова станет доступна через час."); return
+            await show_for_callback(callback, "Эта игра снова станет доступна через час."); return
         if game=="coin":
             landed=random.choice(["heads","tails"])
             reward=40 if choice==landed else 0
@@ -483,7 +559,7 @@ async def native_game_choice(callback: CallbackQuery):
         if reward: credit(db,user,reward,"Награда за игру: "+game,"game_reward")
         log_event(db,user.id,"game_"+game,"telegram")
         db.commit()
-        await callback.message.answer(seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu(callback.from_user.id))
+        await show_for_callback(callback, seasonal_message("🎮 Результат игры",f"{result}\nНачислено: {reward} LDCoin\nБаланс: {user.wallet.balance:,} LDCoin".replace(","," ")),reply_markup=game_menu(callback.from_user.id))
 
 
 @dp.callback_query(F.data.startswith("egg:"))
@@ -506,7 +582,7 @@ async def native_egg_buy(callback: CallbackQuery):
     with SessionLocal() as db:
         user=load_callback_user(callback,db)
         if user.wallet.balance<price:
-            await callback.message.answer("Недостаточно LDCoin для покупки.")
+            await show_for_callback(callback, "Недостаточно LDCoin для покупки.")
             return
         try:
             pet_name,_,rarity=random.choices(pets,weights=[p[1] for p in pets],k=1)[0]
@@ -515,10 +591,10 @@ async def native_egg_buy(callback: CallbackQuery):
             db.add(Pet(user_id=user.id,name=pet_name,rarity=rarity,active=False))
             log_event(db,user.id,"egg_open","telegram")
             db.commit()
-            await callback.message.answer(seasonal_message("🥚 Яйцо открыто!",f"Из {name} появился питомец: {pet_name}!\nСписано: {price:,} LDCoin".replace(",","")),reply_markup=menu(callback.from_user.id))
+            await show_for_callback(callback, seasonal_message("🥚 Яйцо открыто!",f"Из {name} появился питомец: {pet_name}!\nСписано: {price:,} LDCoin".replace(",","")),reply_markup=menu(callback.from_user.id))
         except Exception as exc:
             db.rollback()
-            await callback.message.answer("Не удалось открыть яйцо: "+str(exc))
+            await show_for_callback(callback, "Не удалось открыть яйцо: "+str(exc))
 
 
 @dp.callback_query(F.data.startswith("shop:"))
@@ -532,9 +608,9 @@ async def native_shop_buy(callback: CallbackQuery):
         user=load_callback_user(callback,db)
         item=db.scalar(select(ShopItem).where(ShopItem.item_key==key,ShopItem.active.is_(True)))
         if not item:
-            await callback.message.answer("Товар больше не доступен.");return
+            await show_for_callback(callback, "Товар больше не доступен.");return
         if user.wallet.balance<item.price:
-            await callback.message.answer("Недостаточно LDCoin.");return
+            await show_for_callback(callback, "Недостаточно LDCoin.");return
         if item.category=="service_request":
             pending=db.scalar(select(CatalogRequest).where(
                 CatalogRequest.user_id==user.id,
@@ -542,7 +618,7 @@ async def native_shop_buy(callback: CallbackQuery):
                 CatalogRequest.status=="pending",
             ))
             if pending:
-                await callback.message.answer("У тебя уже есть ожидающий рассмотрения запрос на эту услугу.")
+                await show_for_callback(callback, "У тебя уже есть ожидающий рассмотрения запрос на эту услугу.")
                 return
             request=CatalogRequest(user_id=user.id,item_key=item.item_key,item_name=item.name,price=item.price,status="pending")
             db.add(request)
@@ -560,7 +636,7 @@ async def native_shop_buy(callback: CallbackQuery):
                         f"📨 Новый запрос LDCoin: {item.name}\nПользователь: {user.first_name or user.username or user.telegram_id}\nЦена: {item.price:,} LDCoin\nЗапрос можно рассмотреть в админ-панели Mini App.")
             except Exception:
                 logger.exception("Не удалось уведомить владельца о запросе каталога")
-            await callback.message.answer("Запрос отправлен владельцу. Монеты спишутся только после одобрения.",reply_markup=menu(callback.from_user.id))
+            await show_for_callback(callback, "Запрос отправлен владельцу. Монеты спишутся только после одобрения.",reply_markup=menu(callback.from_user.id))
             return
         system=ensure_system_wallet(db)
         post_transaction(db,"shop_purchase",[(user.wallet,-item.price),(system,item.price)],user.id,"Покупка: "+item.name)
@@ -571,7 +647,7 @@ async def native_shop_buy(callback: CallbackQuery):
         db.add(Notification(user_id=user.id,category="purchase",title="Покупка оформлена",
             body=f"«{item.name}» добавлено в инвентарь. Для применения услуги обратись к администрации сообщества."))
         db.commit()
-        await callback.message.answer(f"Куплено: {item.name}. Остаток: {user.wallet.balance:,} LDCoin".replace(","," "),reply_markup=menu(callback.from_user.id))
+        await show_for_callback(callback, f"Куплено: {item.name}. Остаток: {user.wallet.balance:,} LDCoin".replace(","," "),reply_markup=menu(callback.from_user.id))
 
 
 @dp.callback_query(F.data.startswith("pet:"))
@@ -585,10 +661,10 @@ async def native_pet_toggle(callback: CallbackQuery):
         user=load_callback_user(callback,db)
         pet=db.scalar(select(Pet).where(Pet.id==pet_id,Pet.user_id==user.id))
         if not pet:
-            await callback.message.answer("Питомец не найден.");return
+            await show_for_callback(callback, "Питомец не найден.");return
         pet.active=not pet.active
         db.commit()
-        await callback.message.answer(("Питомец активирован: " if pet.active else "Питомец отключён: ")+pet.name,reply_markup=menu(callback.from_user.id))
+        await show_for_callback(callback, ("Питомец активирован: " if pet.active else "Питомец отключён: ")+pet.name,reply_markup=menu(callback.from_user.id))
 
 
 @dp.callback_query(F.data.startswith("job:"))
@@ -603,27 +679,27 @@ async def native_job(callback: CallbackQuery):
         state=db.get(WorkState,user.id)
         if key=="quit":
             if not state or not state.job_key:
-                await callback.message.answer("У тебя нет активной профессии."); return
+                await show_for_callback(callback, "У тебя нет активной профессии."); return
             state.job_key=None; state.streak=0; state.switch_available_at=utcnow()+timedelta(hours=12)
             db.commit()
-            await callback.message.answer("Ты уволился. Сменить профессию можно через 12 часов.",reply_markup=menu(callback.from_user.id))
+            await show_for_callback(callback, "Ты уволился. Сменить профессию можно через 12 часов.",reply_markup=menu(callback.from_user.id))
             return
         if key not in JOBS or (JOBS[key].get("admin_only") and not is_admin_id(user.telegram_id)):
-            await callback.message.answer("Эта профессия недоступна."); return
+            await show_for_callback(callback, "Эта профессия недоступна."); return
         if state and state.switch_available_at and state.switch_available_at>utcnow():
-            await callback.message.answer("Смена профессии пока недоступна."); return
+            await show_for_callback(callback, "Смена профессии пока недоступна."); return
         if state and state.job_key and state.job_key!=key:
-            await callback.message.answer("Сначала уволься с текущей работы."); return
+            await show_for_callback(callback, "Сначала уволься с текущей работы."); return
         if not state:
             state=WorkState(user_id=user.id); db.add(state)
         if not state.job_key:
             if user.wallet.balance<1000:
-                await callback.message.answer("Для устройства нужно 1 000 LDCoin."); return
+                await show_for_callback(callback, "Для устройства нужно 1 000 LDCoin."); return
             system=ensure_system_wallet(db)
             post_transaction(db,"job_entry",[(user.wallet,-1000),(system,1000)],user.id,"Устройство на работу")
         state.job_key=key
         db.commit()
-        await callback.message.answer("Профессия выбрана: "+JOBS[key]["name"],reply_markup=menu(callback.from_user.id))
+        await show_for_callback(callback, "Профессия выбрана: "+JOBS[key]["name"],reply_markup=menu(callback.from_user.id))
 
 
 
@@ -634,7 +710,7 @@ async def admin_menu_callback(callback: CallbackQuery):
     await callback.answer()
     if not callback.from_user or not is_admin_id(callback.from_user.id):
         if callback.message:
-            await callback.message.answer("Недостаточно прав.")
+            await show_for_callback(callback, "Недостаточно прав.")
         return
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="💰 Выдать", callback_data="admin:give"), InlineKeyboardButton(text="➖ Снять", callback_data="admin:take")],
@@ -645,7 +721,7 @@ async def admin_menu_callback(callback: CallbackQuery):
         [InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")],
         [InlineKeyboardButton(text="⚙️ Главное меню админ-панели", callback_data="admin:home")],
     ])
-    await callback.message.answer(seasonal_message("⚙️ Админ-панель", "Выбери действие для управления LDCoin."), reply_markup=back_keyboard(keyboard, callback.from_user.id))
+    await show_for_callback(callback, seasonal_message("⚙️ Админ-панель", "Выбери действие для управления LDCoin."), reply_markup=back_keyboard(keyboard, callback.from_user.id))
 
 
 @dp.callback_query(F.data.startswith("admin:"))
@@ -656,7 +732,7 @@ async def admin_action_callback(callback: CallbackQuery):
     await callback.answer()
     if not callback.from_user or not is_admin_id(callback.from_user.id):
         if callback.message:
-            await callback.message.answer("Недостаточно прав.")
+            await show_for_callback(callback, "Недостаточно прав.")
         return
     instructions = {
         "give": "Выдать монеты: /give TELEGRAM_ID СУММА",
@@ -672,7 +748,7 @@ async def admin_action_callback(callback: CallbackQuery):
         [InlineKeyboardButton(text="⬅️ Назад в админ-панель", callback_data="admin:home")],
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="nav:home")],
     ])
-    await callback.message.answer(seasonal_message("⚙️ Управление", instructions.get(action, "Выбери действие в админ-панели.")), reply_markup=back_keyboard(keyboard, callback.from_user.id))
+    await show_for_callback(callback, seasonal_message("⚙️ Управление", instructions.get(action, "Выбери действие в админ-панели.")), reply_markup=back_keyboard(keyboard, callback.from_user.id))
 
 @dp.message(Command("transfer"))
 async def transfer_command(message: Message):
@@ -688,22 +764,22 @@ async def transfer_command(message: Message):
         if recipient_ref.isdigit():
             recipient_id = int(recipient_ref)
     else:
-        await message.answer("Формат: /transfer TELEGRAM_ID СУММА или ответь на сообщение пользователя командой /transfer СУММА.")
+        await show_for_message(message, "Формат: /transfer TELEGRAM_ID СУММА или ответь на сообщение пользователя командой /transfer СУММА.")
         return
     with SessionLocal() as db:
         sender = load_user(message, db)
         recipient = db.scalar(select(User).where(User.telegram_id == recipient_id)) if recipient_id else db.scalar(select(User).where(func.lower(User.username) == recipient_ref.lower()))
         if recipient is None:
-            await message.answer("Получатель ещё не зарегистрирован в LDCoin. Пусть он отправит /start боту.")
+            await show_for_message(message, "Получатель ещё не зарегистрирован в LDCoin. Пусть он отправит /start боту.")
             return
         try:
             transfer(db, sender, recipient, amount)
             db.commit()
             body = f"Отправлено: {amount:,} LDCoin.\nТекущий баланс: {sender.wallet.balance:,} LDCoin.".replace(",", " ")
-            await message.answer(seasonal_message("💸 Перевод выполнен", body), reply_markup=menu(message.from_user.id if message.from_user else None))
+            await show_for_message(message, seasonal_message("💸 Перевод выполнен", body), reply_markup=menu(message.from_user.id if message.from_user else None))
         except ValueError as exc:
             db.rollback()
-            await message.answer(seasonal_message("Перевод не выполнен", str(exc)), reply_markup=menu(message.from_user.id if message.from_user else None))
+            await show_for_message(message, seasonal_message("Перевод не выполнен", str(exc)), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(Command("top"))
@@ -718,28 +794,28 @@ async def top_players(message: Message):
             label = "@" + member.username if member.username else (member.first_name or "Игрок")
             place = medals[index-1] if index <= 3 else str(index) + "."
             lines.append(f"{place} {label} — {balance_value:,} 🪙".replace(",", " "))
-        await message.answer(seasonal_message("🏆 Топ игроков", "\n".join(lines) or "Пока нет игроков."), reply_markup=menu(message.from_user.id if message.from_user else None))
+        await show_for_message(message, seasonal_message("🏆 Топ игроков", "\n".join(lines) or "Пока нет игроков."), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(Command("games"))
 @dp.message(F.text.casefold() == "игры")
 async def games_command(message: Message):
-    await message.answer(seasonal_message("🎮 Игры LDCoin", "Выбери игру. Каждая игра доступна раз в час."), reply_markup=game_menu(message.from_user.id if message.from_user else None))
+    await show_for_message(message, seasonal_message("🎮 Игры LDCoin", "Выбери игру. Каждая игра доступна раз в час."), reply_markup=game_menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(Command("catalog"))
 @dp.message(F.text.casefold() == "каталог")
 async def catalog_command(message: Message):
-    await message.answer(seasonal_message("📦 Каталог LDCoin", "Выбери яйцо, чтобы купить и открыть его прямо здесь."), reply_markup=back_keyboard(egg_menu(), message.from_user.id if message.from_user else None))
+    await show_for_message(message, seasonal_message("📦 Каталог LDCoin", "Выбери яйцо, чтобы купить и открыть его прямо здесь."), reply_markup=back_keyboard(egg_menu(), message.from_user.id if message.from_user else None))
 
 
 
 @dp.message(Command("admin"), F.chat.type == "private")
 async def admin_panel(message: Message):
     if not message.from_user or not is_admin_id(message.from_user.id):
-        await message.answer("Эта панель доступна только владельцу и администраторам.")
+        await show_for_message(message, "Эта панель доступна только владельцу и администраторам.")
         return
-    await message.answer(seasonal_message("⚙ Админ-панель", "Выбери нужный инструмент в панели управления."), reply_markup=bind_keyboard(InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⚙️ Открыть админ-панель", callback_data="admin:home")],[InlineKeyboardButton(text="⬅️ Главное меню", callback_data="nav:home")]]), message.from_user.id if message.from_user else 0))
+    await show_for_message(message, seasonal_message("⚙ Админ-панель", "Выбери нужный инструмент в панели управления."), reply_markup=bind_keyboard(InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⚙️ Открыть админ-панель", callback_data="admin:home")],[InlineKeyboardButton(text="⬅️ Главное меню", callback_data="nav:home")]]), message.from_user.id if message.from_user else 0))
 
 
 @dp.message(Command("give"), F.chat.type == "private")
@@ -747,19 +823,19 @@ async def admin_panel(message: Message):
 @dp.message(Command("setbalance"), F.chat.type == "private")
 async def admin_balance_command(message: Message):
     if not message.from_user or not is_admin_id(message.from_user.id):
-        await message.answer("Недостаточно прав.")
+        await show_for_message(message, "Недостаточно прав.")
         return
     parts=(message.text or "").split()
     if len(parts)!=3 or not parts[1].isdigit() or not parts[2].isdigit():
-        await message.answer("Формат: /give ID сумма, /take ID сумма или /setbalance ID сумма")
+        await show_for_message(message, "Формат: /give ID сумма, /take ID сумма или /setbalance ID сумма")
         return
     target_id,amount=int(parts[1]),int(parts[2])
     if amount>1_000_000_000:
-        await message.answer("Слишком большая сумма."); return
+        await show_for_message(message, "Слишком большая сумма."); return
     with SessionLocal() as db:
         target=db.scalar(select(User).where(User.telegram_id==target_id))
         if not target:
-            await message.answer("Пользователь не найден."); return
+            await show_for_message(message, "Пользователь не найден."); return
         try:
             if parts[0].startswith("/give"):
                 credit(db,target,amount,"Выдано администратором","admin_credit")
@@ -773,91 +849,91 @@ async def admin_balance_command(message: Message):
                     system=ensure_system_wallet(db)
                     post_transaction(db,"admin_balance",[(target.wallet,delta),(system,-delta)],message.from_user.id,"Установка баланса администратором")
             db.commit()
-            await message.answer(f"Баланс обновлён: {target.wallet.balance:,} LDCoin".replace(","," "))
+            await show_for_message(message, f"Баланс обновлён: {target.wallet.balance:,} LDCoin".replace(","," "))
         except ValueError as exc:
-            db.rollback(); await message.answer(str(exc))
+            db.rollback(); await show_for_message(message, str(exc))
 
 
 @dp.message(Command("user"), F.chat.type == "private")
 async def admin_user_command(message: Message):
     if not message.from_user or not is_admin_id(message.from_user.id):
-        await message.answer("Недостаточно прав."); return
+        await show_for_message(message, "Недостаточно прав."); return
     parts=(message.text or "").split()
     if len(parts)!=2 or not parts[1].isdigit():
-        await message.answer("Формат: /user TELEGRAM_ID"); return
+        await show_for_message(message, "Формат: /user TELEGRAM_ID"); return
     with SessionLocal() as db:
         target=db.scalar(select(User).where(User.telegram_id==int(parts[1])))
         if not target:
-            await message.answer("Пользователь не найден."); return
-        await message.answer(f"ID: {target.telegram_id}\nUsername: @{target.username or '—'}\nБаланс: {target.wallet.balance:,} LDCoin\nСтатус: {target.status}".replace(","," "))
+            await show_for_message(message, "Пользователь не найден."); return
+        await show_for_message(message, f"ID: {target.telegram_id}\nUsername: @{target.username or '—'}\nБаланс: {target.wallet.balance:,} LDCoin\nСтатус: {target.status}".replace(","," "))
 
 
 @dp.message(Command("ban"), F.chat.type == "private")
 @dp.message(Command("unban"), F.chat.type == "private")
 async def admin_user_status(message: Message):
     if not message.from_user or not is_admin_id(message.from_user.id):
-        await message.answer("Недостаточно прав."); return
+        await show_for_message(message, "Недостаточно прав."); return
     parts=(message.text or "").split()
     if len(parts)!=2 or not parts[1].isdigit():
-        await message.answer("Формат: /ban ID или /unban ID"); return
+        await show_for_message(message, "Формат: /ban ID или /unban ID"); return
     with SessionLocal() as db:
         target=db.scalar(select(User).where(User.telegram_id==int(parts[1])))
         if not target:
-            await message.answer("Пользователь не найден."); return
+            await show_for_message(message, "Пользователь не найден."); return
         target.status="banned" if parts[0].startswith("/ban") else "active"
         db.commit()
-        await message.answer("Статус обновлён: "+target.status)
+        await show_for_message(message, "Статус обновлён: "+target.status)
 
 
 @dp.message(Command("item_add"), F.chat.type == "private")
 @dp.message(Command("item_edit"), F.chat.type == "private")
 async def admin_item_save(message: Message):
     if not message.from_user or not is_admin_id(message.from_user.id):
-        await message.answer("Недостаточно прав."); return
+        await show_for_message(message, "Недостаточно прав."); return
     parts=(message.text or "").partition(" ")[2].split("|")
     if len(parts)!=4:
-        await message.answer("Формат: /item_add key|Название|категория|цена (или /item_edit ...)"); return
+        await show_for_message(message, "Формат: /item_add key|Название|категория|цена (или /item_edit ...)"); return
     key,name,category,raw_price=[x.strip() for x in parts]
     if not raw_price.isdigit():
-        await message.answer("Цена должна быть целым числом."); return
+        await show_for_message(message, "Цена должна быть целым числом."); return
     with SessionLocal() as db:
         item=db.scalar(select(ShopItem).where(ShopItem.item_key==key))
         if message.text.startswith("/item_add") and item:
-            await message.answer("Такой ключ уже существует."); return
+            await show_for_message(message, "Такой ключ уже существует."); return
         if message.text.startswith("/item_edit") and not item:
-            await message.answer("Товар не найден."); return
+            await show_for_message(message, "Товар не найден."); return
         if not item:
             item=ShopItem(item_key=key,name=name,category=category,price=int(raw_price),active=True);db.add(item)
         else:
             item.name=name;item.category=category;item.price=int(raw_price);item.active=True
         db.commit()
-        await message.answer("Товар сохранён: "+name)
+        await show_for_message(message, "Товар сохранён: "+name)
 
 
 @dp.message(Command("item_del"), F.chat.type == "private")
 async def admin_item_delete(message: Message):
     if not message.from_user or not is_admin_id(message.from_user.id):
-        await message.answer("Недостаточно прав."); return
+        await show_for_message(message, "Недостаточно прав."); return
     key=(message.text or "").partition(" ")[2].strip()
     if not key:
-        await message.answer("Формат: /item_del key"); return
+        await show_for_message(message, "Формат: /item_del key"); return
     with SessionLocal() as db:
         item=db.scalar(select(ShopItem).where(ShopItem.item_key==key))
         if not item:
-            await message.answer("Товар не найден."); return
+            await show_for_message(message, "Товар не найден."); return
         item.active=False
         db.commit()
-        await message.answer("Товар удалён из каталога.")
+        await show_for_message(message, "Товар удалён из каталога.")
 
 
 @dp.message(Command("users"), F.chat.type == "private")
 async def admin_users_list(message: Message):
     if not message.from_user or not is_admin_id(message.from_user.id):
-        await message.answer("Недостаточно прав."); return
+        await show_for_message(message, "Недостаточно прав."); return
     with SessionLocal() as db:
         users=db.scalars(select(User).order_by(User.created_at.desc()).limit(30)).all()
         lines=[f"{u.first_name} (@{u.username or '—'}) · ID {u.telegram_id} · {u.wallet.balance:,} 🪙 · {u.status}".replace(","," ") for u in users]
-        await message.answer("👥 Последние пользователи:\n"+("\n".join(lines) or "Пока нет пользователей."))
+        await show_for_message(message, "👥 Последние пользователи:\n"+("\n".join(lines) or "Пока нет пользователей."))
 
 
 @dp.message(Command("stats"), F.chat.type == "private")
@@ -872,7 +948,7 @@ async def stats(message: Message):
             f"Действий за сутки: {data['events_today']}\n"
             f"Панель: {public_base_url()}/"
         )
-        await message.answer(seasonal_message("📊 LDCoin — статистика", body), reply_markup=menu(message.from_user.id if message.from_user else None))
+        await show_for_message(message, seasonal_message("📊 LDCoin — статистика", body), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.message(F.chat.type == "private")
@@ -883,7 +959,7 @@ async def unknown_message(message: Message):
         body = "Пока не распознал сообщение. Используй кнопки под сообщением или /help."
     else:
         return
-    await message.answer(seasonal_message("Неизвестное действие", body), reply_markup=menu(message.from_user.id if message.from_user else None))
+    await show_for_message(message, seasonal_message("Неизвестное действие", body), reply_markup=menu(message.from_user.id if message.from_user else None))
 
 
 @dp.errors()
@@ -895,7 +971,7 @@ async def log_dispatcher_error(event: ErrorEvent):
     message = event.update.message if event.update else None
     if message and message.chat.type == "private":
         try:
-            await message.answer(
+            await show_for_message(message, 
                 seasonal_message("Произошла ошибка", "Попробуй ещё раз чуть позже."),
                 reply_markup=menu(message.from_user.id if message.from_user else None),
             )
