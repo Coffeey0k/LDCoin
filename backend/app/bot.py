@@ -73,7 +73,7 @@ def seasonal_message(title: str, body: str, month: int | None = None) -> str:
     )
 
 
-MINI_APP_BUILD = "ldc-20261210-release-5"
+MINI_APP_BUILD = "ldc-20261212-catalog-restore-1"
 
 
 def public_base_url() -> str:
@@ -144,6 +144,7 @@ def menu(user_id: int | None = None):
          InlineKeyboardButton(text="👤 Профиль", callback_data="nav:profile")],
         [InlineKeyboardButton(text="🐾 Питомцы", callback_data="nav:pets"),
          InlineKeyboardButton(text="💼 Работа", callback_data="nav:jobs")],
+        [InlineKeyboardButton(text="🎁 Бонус", callback_data="menu:bank")],
     ]
     rows.append([InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")])
     if user_id is not None and is_admin_id(user_id):
