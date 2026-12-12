@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from .api import current_user
 from .db import get_db
 from .models import User, Wallet, Pet, ShopItem, UsageEvent, InventoryItem, WorkState
-from .services import utcnow, log_event, credit, ensure_system_wallet, post_transaction, is_admin_id
+from .services import utcnow, log_event, credit, ensure_system_wallet, post_transaction, is_admin_id, PET_INCOME_BY_RARITY
 
 router = APIRouter(prefix="/api")
 
@@ -89,7 +89,7 @@ def buy_egg(egg_key: str, user: User = Depends(active_user), db: Session = Depen
     try:
         pet_name, _, rarity = random.choices(egg["pets"], weights=[x[1] for x in egg["pets"]], k=1)[0]
         post_transaction(db,"egg_purchase",[(user.wallet,-egg["price"]),(system,egg["price"])],user.id,f"Покупка: {egg['name']}")
-        db.add(Pet(user_id=user.id,name=pet_name,rarity=rarity,active=False))
+        db.add(Pet(user_id=user.id,name=pet_name,rarity=rarity,income_per_hour=PET_INCOME_BY_RARITY[rarity],active=False))
         log_event(db,user.id,"egg_open")
         db.commit()
         return {"ok":True,"pet":pet_name,"rarity":rarity,"balance":user.wallet.balance}

@@ -132,7 +132,10 @@ async function renderSection(section) {
   }
   if (section === "pets") {
     const rows = await api("/pets");
-    $("content").innerHTML = '<div class="stats-grid">'+(rows.length ? rows.map(p=>'<article class="stat-card"><span>'+esc(p.rarity)+'</span><strong>'+esc(p.name)+'</strong><small>'+Number(p.income_per_hour).toLocaleString("ru-RU")+' LD / час</small><button class="action" data-action="pet-toggle" data-id="'+esc(p.id)+'">'+(p.active?'Отключить':'Активировать')+'</button></article>').join("") : empty("Питомцев пока нет."))+'</div>';
+    const hourly = rows.filter(p=>p.active).reduce((sum,p)=>sum+Number(p.income_per_hour||0),0);
+    $("content").innerHTML = '<div class="section-head"><h2>🐾 Мои питомцы</h2><small>Активные питомцы приносят доход. Доход можно забрать здесь.</small></div>'+
+      '<article class="stat-card"><strong>'+hourly.toLocaleString("ru-RU")+' LD / час</strong><small>Общий доход активных питомцев</small><button class="action primary" data-action="pet-collect">Забрать доход</button></article>'+
+      '<div class="stats-grid">'+(rows.length ? rows.map(p=>'<article class="stat-card"><span>'+esc(p.rarity)+'</span><strong>'+esc(p.name)+'</strong><small>'+Number(p.income_per_hour).toLocaleString("ru-RU")+' LD / час · '+(p.active?'активен':'не активен')+'</small><button class="action" data-action="pet-toggle" data-id="'+esc(p.id)+'">'+(p.active?'Отключить':'Активировать')+'</button></article>').join("") : empty("Питомцев пока нет."))+'</div>';
     return;
   }
   if (section === "shop") {
@@ -220,7 +223,8 @@ $("content").addEventListener("click", async e => {
     else if (id === "job-quit") { await api("/jobs/quit",{method:"POST"}); notice("Ты уволился. Сменить профессию можно будет через 12 часов.","success"); await home(); }
     else if (id === "retry-btn") await load();
     else if (action === "job-select") { await api("/jobs/select",{method:"POST",body:JSON.stringify({job_key:button.dataset.key})}); notice("Профессия выбрана.","success"); await openSection("jobs"); }
-    else if (action === "pet-toggle") { await api("/pets/"+encodeURIComponent(button.dataset.id)+"/toggle",{method:"POST"}); notice("Состояние питомца обновлено.","success"); await openSection("profile"); }
+    else if (action === "pet-toggle") { await api("/pets/"+encodeURIComponent(button.dataset.id)+"/toggle",{method:"POST"}); notice("Состояние питомца обновлено.","success"); await openSection("pets"); }
+    else if (action === "pet-collect") { const r=await api("/pets/collect",{method:"POST"}); notice("Питомцы принесли "+Number(r.amount).toLocaleString("ru-RU")+" LDCoin.","success"); await openSection("pets"); }
     else if (action === "shop-buy") { const r=await api("/shop/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice(r.message || ("Покупка выполнена: "+r.item),"success"); await openSection("catalog"); }
     else if (action === "egg-buy") { const r=await api("/eggs/"+encodeURIComponent(button.dataset.key)+"/buy",{method:"POST"}); notice("Из яйца появился питомец: "+r.pet+"!","success"); await openSection("catalog"); }
     else if (action === "catalog-review") { const approved=button.dataset.approved==="true"; await api("/admin/catalog-requests/"+encodeURIComponent(button.dataset.id)+"/review",{method:"POST",body:JSON.stringify({approved})}); notice(approved?"Запрос одобрен.":"Запрос отклонён.","success"); await showAdmin(); }
