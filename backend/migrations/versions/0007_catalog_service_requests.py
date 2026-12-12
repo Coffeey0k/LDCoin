@@ -1,5 +1,6 @@
 """Restore legacy service catalog and owner-reviewed requests."""
 from alembic import op
+import uuid
 import sqlalchemy as sa
 
 revision = "0007_catalog_service_requests"
@@ -27,6 +28,7 @@ def upgrade():
 
     shop = sa.table(
         "shop_items",
+        sa.column("id", sa.String(length=36)),
         sa.column("item_key", sa.String),
         sa.column("name", sa.String),
         sa.column("category", sa.String),
@@ -47,6 +49,7 @@ def upgrade():
         ).first()
         if not exists:
             bind.execute(shop.insert().values(
+                id=str(uuid.uuid4()),
                 item_key=item_key, name=name, category=category, price=price, active=active
             ))
 
