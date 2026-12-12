@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -189,6 +189,32 @@ def update_theme(body: ThemeBody, user: User = Depends(current_user), db: Sessio
     db.commit()
     return {"ok": True, "theme": prefs.theme}
 
+@router.post("/pets/collect")
+def collect_pet_income(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    active_pets = db.scalars(select(Pet).where(Pet.user_id == user.id, Pet.active.is_(True))).all()
+    total = 0
+    for pet in active_pets:
+        if pet.income_per_hour <= 0:
+            continue
+        started = pet.last_collected_at or pet.created_at or now
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        elapsed = max(0.0, (now - started).total_seconds())
+        earned_exact = elapsed * pet.income_per_hour / 3600
+        earned = int(earned_exact)
+        if earned > 0:
+            total += earned
+            remainder_seconds = (earned_exact - earned) * 3600 / pet.income_per_hour
+            pet.last_collected_at = now - timedelta(seconds=remainder_seconds)
+        elif pet.last_collected_at is None:
+            pet.last_collected_at = started
+    if total > 0:
+        credit(db, user, total, "Доход активных питомцев", "pet_income")
+    db.commit()
+    return {"ok": True, "amount": total, "balance": user.wallet.balance,
+            "active_income_per_hour": sum(p.income_per_hour for p in active_pets)}
+
 @router.post("/pets/{pet_id}/toggle")
 def toggle_pet(pet_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     pet = db.scalar(select(Pet).where(Pet.id == pet_id, Pet.user_id == user.id))
@@ -198,6 +224,7 @@ def toggle_pet(pet_id: str, user: User = Depends(current_user), db: Session = De
     if not pet.active and active_count >= 5:
         raise HTTPException(400, "Можно держать активными не больше 5 питомцев")
     pet.active = not pet.active
+    pet.last_collected_at = datetime.now(timezone.utc) if pet.active else None
     db.commit()
     return {"ok": True, "active": pet.active}
 
