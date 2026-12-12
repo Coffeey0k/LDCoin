@@ -243,10 +243,22 @@ def private_start_menu(user_id: int):
 
 
 def back_keyboard(keyboard=None, user_id: int | None = None):
-    rows = list(keyboard.inline_keyboard) if keyboard else []
-    rows.append([InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")])
-    if user_id is not None and is_admin_id(user_id):
+    """Add navigation shortcuts only when the keyboard does not already contain them."""
+    rows = [list(row) for row in keyboard.inline_keyboard] if keyboard else []
+    existing_callbacks = {
+        button.callback_data
+        for row in rows
+        for button in row
+        if button.callback_data
+    }
+
+    if "nav:home" not in existing_callbacks:
+        rows.append([InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")])
+        existing_callbacks.add("nav:home")
+
+    if user_id is not None and is_admin_id(user_id) and "admin:home" not in existing_callbacks:
         rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", callback_data="admin:home")])
+
     return bind_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user_id) if user_id is not None else InlineKeyboardMarkup(inline_keyboard=rows)
 
 
