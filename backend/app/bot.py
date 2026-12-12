@@ -192,7 +192,7 @@ async def show_user_message(bot, chat_id: int, user_id: int, text: str, reply_ma
 
 async def show_for_message(message: Message, text: str, reply_markup=None):
     if not message.from_user:
-        return await show_for_message(message, text, reply_markup=reply_markup)
+        return await message.answer(text, reply_markup=reply_markup)
     return await show_user_message(
         message.bot, message.chat.id, message.from_user.id, text, reply_markup
     )
