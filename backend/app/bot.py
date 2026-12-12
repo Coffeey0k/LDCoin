@@ -138,9 +138,11 @@ def menu(user_id: int | None = None):
     rows = [
         [InlineKeyboardButton(text="🏠 Главная", callback_data="nav:home"),
          InlineKeyboardButton(text="🎮 Игры", callback_data="nav:games")],
-        [InlineKeyboardButton(text="📦 Каталог", callback_data="nav:catalog"),
-         InlineKeyboardButton(text="💸 Переводы", callback_data="nav:transfers")],
-        [InlineKeyboardButton(text="👤 Профиль", callback_data="nav:profile"),
+        [InlineKeyboardButton(text="📦 Услуги", callback_data="nav:catalog"),
+         InlineKeyboardButton(text="🥚 Яйца", callback_data="nav:eggs")],
+        [InlineKeyboardButton(text="💸 Переводы", callback_data="nav:transfers"),
+         InlineKeyboardButton(text="👤 Профиль", callback_data="nav:profile")],
+        [InlineKeyboardButton(text="🐾 Питомцы", callback_data="nav:pets"),
          InlineKeyboardButton(text="💼 Работа", callback_data="nav:jobs")],
     ]
     rows.append([InlineKeyboardButton(text="⬅️ Вернуться назад", callback_data="nav:home")])
@@ -387,8 +389,13 @@ async def native_navigation(callback: CallbackQuery):
         elif section=="catalog":
             items=db.scalars(select(ShopItem).where(ShopItem.active.is_(True)).order_by(ShopItem.price.asc())).all()
             rows=[[InlineKeyboardButton(text=f"{item.name} · {item.price:,} 🪙".replace(","," "),callback_data="shop:"+item.item_key)] for item in items]
-            rows += egg_menu(user.telegram_id).inline_keyboard
-            await callback.message.answer(seasonal_message("📦 Каталог LDCoin","Сначала обычные товары, ниже — яйца. Содержимое Проклятого яйца скрыто до покупки."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
+            await callback.message.answer(seasonal_message("🛍️ Каталог услуг","Покупки добавляются в инвентарь. Запросы на разбан и админку рассматривает владелец; монеты списываются только после одобрения."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
+        elif section=="eggs":
+            await callback.message.answer(seasonal_message("🥚 Яйца питомцев","Выбери яйцо, чтобы получить питомца."),reply_markup=back_keyboard(egg_menu(user.telegram_id), user.telegram_id))
+        elif section=="pets":
+            pets=db.scalars(select(Pet).where(Pet.user_id==user.id)).all()
+            rows=[[InlineKeyboardButton(text=("⏸ " if pet.active else "▶️ ")+pet.name,callback_data="pet:"+pet.id)] for pet in pets]
+            await callback.message.answer(seasonal_message("🐾 Мои питомцы","\n".join(f"{pet.name} · {pet.rarity} · {pet.income_per_hour} LDCoin/ч" for pet in pets) or "Питомцев пока нет."),reply_markup=back_keyboard(InlineKeyboardMarkup(inline_keyboard=rows), user.telegram_id))
         elif section=="transfers":
             await callback.message.answer("💸 Переводы\nФормат: /transfer TELEGRAM_ID СУММА\nЛимит одного перевода — 200 000 LDCoin.",reply_markup=menu(callback.from_user.id))
         elif section=="profile":
