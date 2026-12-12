@@ -46,6 +46,10 @@ def require_admin(user: User):
         raise HTTPException(403, "Доступ только владельцу или администратору")
 
 def require_owner(user: User):
+    # Keep existing balance-management permissions for configured admins.
+    require_admin(user)
+
+def require_owner_only(user: User):
     if not settings.owner_id or user.telegram_id != settings.owner_id:
         raise HTTPException(403, "Это действие доступно только владельцу LDCoin.")
 
@@ -257,7 +261,7 @@ def buy_shop_item(item_key: str, user: User = Depends(current_user), db: Session
 
 @router.get("/admin/catalog-requests")
 def admin_catalog_requests(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    require_owner(user)
+    require_owner_only(user)
     rows = db.execute(
         select(CatalogRequest, User).join(User, User.id == CatalogRequest.user_id)
         .order_by(CatalogRequest.created_at.desc()).limit(100)
@@ -273,7 +277,7 @@ def admin_catalog_requests(user: User = Depends(current_user), db: Session = Dep
 @router.post("/admin/catalog-requests/{request_id}/review")
 def review_catalog_request(request_id: str, body: CatalogReviewBody,
                            user: User = Depends(current_user), db: Session = Depends(get_db)):
-    require_owner(user)
+    require_owner_only(user)
     request = db.scalar(select(CatalogRequest).where(CatalogRequest.id == request_id))
     if request is None:
         raise HTTPException(404, "Запрос не найден")
