@@ -245,8 +245,10 @@ def private_start_menu(user_id: int):
 def back_keyboard(keyboard=None, user_id: int | None = None):
     """Add navigation shortcuts only when the keyboard does not already contain them."""
     rows = [list(row) for row in keyboard.inline_keyboard] if keyboard else []
+    # Buttons are user-bound before this wrapper runs (callback_data ends with |u<ID>).
+    # Compare the logical callback payload, not the bound raw value, or duplicates slip through.
     existing_callbacks = {
-        button.callback_data
+        callback_payload(button.callback_data)
         for row in rows
         for button in row
         if button.callback_data
