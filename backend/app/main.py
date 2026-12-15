@@ -75,7 +75,29 @@ async def telegram_webhook(
         payload = await request.json()
         telegram_bot = request.app.state.telegram_bot
         update = Update.model_validate(payload, context={"bot": telegram_bot})
+        update_type = next(
+            (key for key in (
+                "message", "edited_message", "channel_post", "edited_channel_post",
+                "business_message", "edited_business_message", "callback_query",
+                "inline_query", "chosen_inline_result", "my_chat_member",
+                "chat_member", "chat_join_request", "poll", "poll_answer",
+            ) if key in payload),
+            "unknown",
+        )
+        incoming_message = update.message or update.edited_message
+        chat_type = incoming_message.chat.type if incoming_message else "n/a"
+        logger.info(
+            "Telegram update received: id=%s type=%s chat_type=%s",
+            update.update_id,
+            update_type,
+            chat_type,
+        )
         await dp.feed_update(telegram_bot, update)
+        logger.info(
+            "Telegram update dispatched successfully: id=%s type=%s",
+            update.update_id,
+            update_type,
+        )
     except Exception:
         logger.exception("Failed to process incoming Telegram update")
         # Return 500 for transient failures so Telegram can retry the update.
