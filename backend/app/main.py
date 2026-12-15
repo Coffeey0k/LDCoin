@@ -51,7 +51,9 @@ app.include_router(economy_router)
 
 
 @app.get("/health")
+@app.head("/health")
 @app.get("/healthz")
+@app.head("/healthz")
 def health():
     try:
         with engine.connect() as connection:
