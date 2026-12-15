@@ -180,8 +180,10 @@ async def show_user_message(bot, chat_id: int, user_id: int, text: str, reply_ma
             )):
                 raise
 
-    logger.info("Sending bot reply: chat_type_id=%s user_message_record_exists=%s", chat_id, saved_message_id is not None)
+    print(f"LDCoin diagnostic: sending Telegram reply chat_id={chat_id}", flush=True)
     sent = await bot.send_message(chat_id=chat_id, text=text, reply_markup=reply_markup)
+    print(f"LDCoin diagnostic: Telegram reply sent message_id={sent.message_id}", flush=True)
+    logger.info("Sending bot reply: chat_type_id=%s user_message_record_exists=%s", chat_id, saved_message_id is not None)
     logger.info("Bot reply sent successfully: message_id=%s", sent.message_id)
     with SessionLocal() as db:
         row = db.get(BotMessage, (chat_id, user_id))
@@ -302,6 +304,7 @@ def load_callback_user(callback: CallbackQuery, db):
 
 @dp.message(CommandStart(), F.chat.type == "private")
 async def start(message: Message):
+    print("LDCoin diagnostic: private /start handler entered", flush=True)
     logger.info("Private /start handler entered")
     with SessionLocal() as db:
         user = load_user(message, db)
@@ -970,6 +973,7 @@ async def stats(message: Message):
 
 @dp.message(F.chat.type == "private")
 async def unknown_message(message: Message):
+    print("LDCoin diagnostic: private fallback handler entered", flush=True)
     logger.info("Private fallback handler entered: text_message=%s", bool(message.text))
     if message.text and message.text.startswith("/"):
         body = "Неизвестная команда. Напиши /help, чтобы увидеть список команд."
