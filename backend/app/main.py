@@ -67,6 +67,7 @@ async def telegram_webhook(
     request: Request,
     secret_header: str = Header(default="", alias="X-Telegram-Bot-Api-Secret-Token"),
 ):
+    print("LDCoin diagnostic: webhook route entered", flush=True)
     if bot is None:
         raise HTTPException(status_code=503, detail="Telegram bot is not configured")
     if not hmac.compare_digest(secret_header, webhook_secret()):
@@ -86,18 +87,9 @@ async def telegram_webhook(
         )
         incoming_message = update.message or update.edited_message
         chat_type = incoming_message.chat.type if incoming_message else "n/a"
-        logger.info(
-            "Telegram update received: id=%s type=%s chat_type=%s",
-            update.update_id,
-            update_type,
-            chat_type,
-        )
+        print(f"LDCoin diagnostic: update received id={update.update_id} type={update_type} chat_type={chat_type}", flush=True)
         await dp.feed_update(telegram_bot, update)
-        logger.info(
-            "Telegram update dispatched successfully: id=%s type=%s",
-            update.update_id,
-            update_type,
-        )
+        print(f"LDCoin diagnostic: update dispatch completed id={update.update_id}", flush=True)
     except Exception:
         logger.exception("Failed to process incoming Telegram update")
         # Return 500 for transient failures so Telegram can retry the update.
