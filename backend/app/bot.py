@@ -133,20 +133,22 @@ async def callback_owner_check(callback: CallbackQuery):
     return True
 
 
-async def show_user_message(bot, chat_id: int, user_id: int, text: str, reply_markup=None, current_message: Message | None = None):
+async def show_user_message(bot, chat_id: int, user_id: int, text: str, reply_markup=None, current_message: Message | None = None, force_new: bool = False):
     """Edit one persistent bot response per Telegram chat and user."""
     with SessionLocal() as db:
         saved = db.get(BotMessage, (chat_id, user_id))
         saved_message_id = saved.message_id if saved else None
 
     candidates = []
-    if current_message is not None:
-        candidates.append(current_message.message_id)
-    if saved_message_id is not None and saved_message_id not in candidates:
-        candidates.append(saved_message_id)
+    if not force_new:
+        if current_message is not None:
+            candidates.append(current_message.message_id)
+        if saved_message_id is not None and saved_message_id not in candidates:
+            candidates.append(saved_message_id)
 
     for message_id in candidates:
         try:
+            logger.info("Trying to edit saved bot message: chat_id=%s message_id=%s", chat_id, message_id)
             await bot.edit_message_text(
                 chat_id=chat_id,
                 message_id=message_id,
@@ -160,6 +162,7 @@ async def show_user_message(bot, chat_id: int, user_id: int, text: str, reply_ma
                 else:
                     row.message_id = message_id
                 db.commit()
+            logger.info("Existing bot message edited successfully: chat_id=%s message_id=%s", chat_id, message_id)
             return
         except TelegramBadRequest as exc:
             error = str(exc).lower()
@@ -194,11 +197,12 @@ async def show_user_message(bot, chat_id: int, user_id: int, text: str, reply_ma
         db.commit()
 
 
-async def show_for_message(message: Message, text: str, reply_markup=None):
+async def show_for_message(message: Message, text: str, reply_markup=None, force_new: bool = False):
     if not message.from_user:
         return await message.answer(text, reply_markup=reply_markup)
     return await show_user_message(
-        message.bot, message.chat.id, message.from_user.id, text, reply_markup
+        message.bot, message.chat.id, message.from_user.id, text, reply_markup,
+        force_new=force_new,
     )
 
 
@@ -310,15 +314,20 @@ async def start(message: Message):
         user = load_user(message, db)
         db.commit()
         name = user.first_name or "пользователь"
-        # Remove the persistent keyboard left by older bot versions.
-        await show_for_message(message, 
-            seasonal_message(
-                f"Добро пожаловать в LDCoin 2.0, {name}!",
-                "Выбирай действие на кнопках под этим сообщением.\n"
-                "Баланс и покупки синхронизируются с Mini App через общую базу.",
-            ),
-            reply_markup=private_start_menu(message.from_user.id),
-        )
+
+    # /start always creates a fresh visible menu instead of editing an old
+    # BotMessage record that may point to a stale or buried message.
+    logger.info("Sending a fresh private /start menu: chat_id=%s user_id=%s", message.chat.id, message.from_user.id)
+    await show_for_message(
+        message,
+        seasonal_message(
+            f"Добро пожаловать в LDCoin 2.0, {name}!",
+            "Выбирай действие на кнопках под этим сообщением.\n"
+            "Баланс и покупки синхронизируются с Mini App через общую базу.",
+        ),
+        reply_markup=private_start_menu(message.from_user.id),
+        force_new=True,
+    )
 
 
 @dp.message(CommandStart(), F.chat.type.in_({"group", "supergroup"}))
