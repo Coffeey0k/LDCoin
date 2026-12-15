@@ -27,6 +27,14 @@ SYSTEM_WALLET_CODE = "SYSTEM_MINT"
 def is_admin_id(telegram_id: int) -> bool:
     return telegram_id == settings.owner_id or telegram_id in settings.admin_id_set
 
+def format_cooldown(seconds: int | float) -> str:
+    """Format remaining cooldown as HH:MM:SS, rounding up to the next second."""
+    total = max(0, int(seconds + 0.999))
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
 def utcnow():
     return datetime.now(timezone.utc)
 
@@ -132,8 +140,8 @@ def transfer(db: Session, sender: User, recipient: User, amount: int, gift=False
 
 def claim_bank(db: Session, user: User) -> int:
     if user.bank_available_at and user.bank_available_at > utcnow():
-        seconds = int((user.bank_available_at - utcnow()).total_seconds())
-        raise ValueError(f"Банк будет доступен через {max(1, seconds // 60)} мин.")
+        seconds = (user.bank_available_at - utcnow()).total_seconds()
+        raise ValueError(f"Банк будет доступен через {format_cooldown(seconds)}.")
     amount = random.randint(15, 100)
     credit(db, user, amount, "Награда команды «банк»", "bank")
     user.bank_available_at = utcnow() + timedelta(hours=3)
@@ -152,8 +160,8 @@ def claim_work(db: Session, user: User) -> int:
     now = utcnow()
     cooldown = timedelta(hours=job["cooldown"])
     if state.last_work_at and state.last_work_at + cooldown > now:
-        remain = int((state.last_work_at + cooldown - now).total_seconds() // 60)
-        raise ValueError(f"Следующая смена будет доступна через {max(1, remain)} мин.")
+        remain = (state.last_work_at + cooldown - now).total_seconds()
+        raise ValueError(f"Следующая смена будет доступна через {format_cooldown(remain)}.")
     amount = job["salary"] + max(0, state.level - 1) * 50
     credit(db, user, amount, f"Зарплата: {job['name']}", "salary")
     previous_day = state.last_work_at.date() if state.last_work_at else None
