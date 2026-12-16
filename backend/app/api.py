@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import get_db
 from .models import User, WorkState, Pet, InventoryItem, ShopItem, MarketListing, Friendship, Quest, Notification, UserSettings, CatalogRequest
-from .services import verify_init_data, get_or_create_user, log_event, claim_bank, claim_work, transfer, get_stats, JOBS, credit, ensure_system_wallet, post_transaction, is_admin_id
+from .services import verify_init_data, get_or_create_user, log_event, claim_bank, claim_work, transfer, get_stats, JOBS, credit, ensure_system_wallet, post_transaction, is_admin_id, normalize_pet_income
 
 router = APIRouter(prefix="/api")
 
@@ -127,8 +127,14 @@ def make_transfer(body: TransferBody, user: User = Depends(current_user), db: Se
 
 @router.get("/pets")
 def pets(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return [{"id": p.id, "name": p.name, "rarity": p.rarity, "income_per_hour": p.income_per_hour, "active": p.active}
-            for p in db.scalars(select(Pet).where(Pet.user_id == user.id)).all()]
+    rows = db.scalars(select(Pet).where(Pet.user_id == user.id)).all()
+    result = []
+    for pet in rows:
+        income = normalize_pet_income(pet)
+        result.append({"id": pet.id, "name": pet.name, "rarity": pet.rarity,
+                       "income_per_hour": income, "active": pet.active})
+    db.commit()
+    return result
 
 @router.get("/inventory")
 def inventory(user: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -195,6 +201,7 @@ def collect_pet_income(user: User = Depends(current_user), db: Session = Depends
     active_pets = db.scalars(select(Pet).where(Pet.user_id == user.id, Pet.active.is_(True))).all()
     total = 0
     for pet in active_pets:
+        normalize_pet_income(pet)
         if pet.income_per_hour <= 0:
             continue
         started = pet.last_collected_at or pet.created_at or now
