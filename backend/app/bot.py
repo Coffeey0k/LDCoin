@@ -702,6 +702,7 @@ async def native_pet_toggle(callback: CallbackQuery):
             await show_for_callback(callback, "Питомец не найден.");return
         income = normalize_pet_income(pet)
         pet.active=not pet.active
+        pet.last_collected_at = utcnow() if pet.active else None
         db.commit()
         state = "активирован" if pet.active else "отключён"
         status = "Доход начисляется, пока питомец активен." if pet.active else "Доход сейчас не начисляется."
