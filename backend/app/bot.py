@@ -197,7 +197,7 @@ async def show_user_message(bot, chat_id: int, user_id: int, text: str, reply_ma
         db.commit()
 
 
-async def show_for_message(message: Message, text: str, reply_markup=None, force_new: bool = False):
+async def show_for_message(message: Message, text: str, reply_markup=None, force_new: bool = True):
     if not message.from_user:
         return await message.answer(text, reply_markup=reply_markup)
     return await show_user_message(
@@ -337,12 +337,20 @@ async def group_start(message: Message):
     with SessionLocal() as db:
         user = load_user(message, db)
         db.commit()
-        body = (f"Привет, {user.first_name}! Твой личный баланс общий для бота и Mini App.\n"
-                "Команды прямо в группе:\n/balance — баланс\n/bank — награда банка\n"
-                "/work — зарплата\n/profile — профиль\n/top — рейтинг\n"
-                "/games — игры\n/catalog — каталог\n"
-                "Переводы и личные настройки доступны в личном чате с ботом.")
-        await show_for_message(message, seasonal_message("🏝 LDCoin в этой группе", body), reply_markup=menu(user.telegram_id))
+        name = user.first_name or "пользователь"
+
+    # В группе /start открывает такое же основное меню, как и в личке.
+    # Web App-кнопку оставляем только для личного чата Telegram.
+    await show_for_message(
+        message,
+        seasonal_message(
+            f"Добро пожаловать в LDCoin 2.0, {name}!",
+            "Выбирай действие на кнопках под этим сообщением.\n"
+            "Баланс и покупки синхронизируются с Mini App через общую базу.",
+        ),
+        reply_markup=menu(message.from_user.id),
+        force_new=True,
+    )
 
 
 @dp.message(Command("help"))
