@@ -21,7 +21,7 @@ from aiogram.types import (
 
 from .config import settings
 from .db import SessionLocal
-from .services import JOBS, claim_bank, claim_work, get_or_create_user, get_stats, is_admin_id, transfer, utcnow, credit, ensure_system_wallet, post_transaction, log_event
+from .services import JOBS, claim_bank, claim_work, get_or_create_user, get_stats, is_admin_id, transfer, utcnow, credit, ensure_system_wallet, post_transaction, log_event, PET_INCOME_BY_RARITY, PET_RARITY_LABELS, normalize_pet_income
 
 logger = logging.getLogger(__name__)
 dp = Dispatcher()
@@ -625,10 +625,11 @@ async def native_egg_buy(callback: CallbackQuery):
             pet_name,_,rarity=random.choices(pets,weights=[p[1] for p in pets],k=1)[0]
             system=ensure_system_wallet(db)
             post_transaction(db,"egg_purchase",[(user.wallet,-price),(system,price)],user.id,"Покупка: "+name)
-            db.add(Pet(user_id=user.id,name=pet_name,rarity=rarity,active=False))
+            pet_income = PET_INCOME_BY_RARITY[rarity]
+            db.add(Pet(user_id=user.id,name=pet_name,rarity=rarity,income_per_hour=pet_income,active=False))
             log_event(db,user.id,"egg_open","telegram")
             db.commit()
-            await show_for_callback(callback, seasonal_message("🥚 Яйцо открыто!",f"Из {name} появился питомец: {pet_name}!\nСписано: {price:,} LDCoin".replace(",","")),reply_markup=menu(callback.from_user.id))
+            await show_for_callback(callback, seasonal_message("🥚 Яйцо открыто!",f"Из {name} появился питомец: {pet_name}!\nРедкость: {PET_RARITY_LABELS.get(rarity, rarity)}\nДоход: {pet_income:,} LDCoin/час\nПитомец пока неактивен — включи его в разделе «Питомцы».\nСписано: {price:,} LDCoin".replace(","," ")),reply_markup=menu(callback.from_user.id))
         except Exception as exc:
             db.rollback()
             await show_for_callback(callback, "Не удалось открыть яйцо: "+str(exc))
@@ -699,9 +700,16 @@ async def native_pet_toggle(callback: CallbackQuery):
         pet=db.scalar(select(Pet).where(Pet.id==pet_id,Pet.user_id==user.id))
         if not pet:
             await show_for_callback(callback, "Питомец не найден.");return
+        income = normalize_pet_income(pet)
         pet.active=not pet.active
         db.commit()
-        await show_for_callback(callback, ("Питомец активирован: " if pet.active else "Питомец отключён: ")+pet.name,reply_markup=menu(callback.from_user.id))
+        state = "активирован" if pet.active else "отключён"
+        status = "Доход начисляется, пока питомец активен." if pet.active else "Доход сейчас не начисляется."
+        await show_for_callback(
+            callback,
+            f"Питомец {state}: {pet.name}\nРедкость: {PET_RARITY_LABELS.get(pet.rarity, pet.rarity)}\nДоход: {income:,} LDCoin/час\n{status}".replace(",", " "),
+            reply_markup=menu(callback.from_user.id),
+        )
 
 
 @dp.callback_query(F.data.startswith("job:"))
