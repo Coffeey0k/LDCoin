@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from .api import current_user
 from .db import get_db
 from .models import User, Wallet, Pet, ShopItem, UsageEvent, InventoryItem, WorkState
-from .services import utcnow, log_event, credit, ensure_system_wallet, post_transaction, is_admin_id, PET_INCOME_BY_RARITY
+from .services import utcnow, log_event, credit, ensure_system_wallet, post_transaction, is_admin_id, PET_INCOME_BY_RARITY, PET_RARITY_LABELS
 
 router = APIRouter(prefix="/api")
 
@@ -76,7 +76,7 @@ def profile_details(user: User = Depends(active_user), db: Session = Depends(get
 @router.get("/eggs")
 def eggs(user: User = Depends(active_user)):
     return [{"key":key,"name":value["name"],"price":value["price"],
-        "hidden":value.get("hidden",False),"odds":[] if value.get("hidden") else [{"name":p[0],"chance":p[1],"rarity":p[2]} for p in value["pets"]]} for key,value in EGGS.items()]
+        "hidden":value.get("hidden",False),"odds":[] if value.get("hidden") else [{"name":p[0],"chance":p[1],"rarity":p[2],"income_per_hour":PET_INCOME_BY_RARITY[p[2]]} for p in value["pets"]]} for key,value in EGGS.items()]
 
 @router.post("/eggs/{egg_key}/buy")
 def buy_egg(egg_key: str, user: User = Depends(active_user), db: Session = Depends(get_db)):
@@ -92,7 +92,7 @@ def buy_egg(egg_key: str, user: User = Depends(active_user), db: Session = Depen
         db.add(Pet(user_id=user.id,name=pet_name,rarity=rarity,income_per_hour=PET_INCOME_BY_RARITY[rarity],active=False))
         log_event(db,user.id,"egg_open")
         db.commit()
-        return {"ok":True,"pet":pet_name,"rarity":rarity,"balance":user.wallet.balance}
+        return {"ok":True,"pet":pet_name,"rarity":rarity,"rarity_label":PET_RARITY_LABELS.get(rarity, rarity),"income_per_hour":PET_INCOME_BY_RARITY[rarity],"balance":user.wallet.balance}
     except Exception:
         db.rollback()
         raise
