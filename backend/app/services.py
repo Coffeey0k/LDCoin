@@ -29,7 +29,11 @@ def normalize_pet_income(pet: Pet) -> int:
     """Repair stale/zero stored income using the canonical rarity table."""
     expected = pet_income_for_rarity(pet.rarity)
     if expected and pet.income_per_hour != expected:
+        was_missing = pet.income_per_hour <= 0
         pet.income_per_hour = expected
+        # Do not grant retroactive earnings for time when the pet had zero income.
+        if was_missing and pet.active:
+            pet.last_collected_at = datetime.now(timezone.utc)
     return expected
 
 JOBS = {
