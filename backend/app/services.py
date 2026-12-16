@@ -8,9 +8,29 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from .config import settings
-from .models import User, Profile, UserSettings, UserPrivacy, Wallet, LedgerTransaction, LedgerEntry, WorkState, UsageEvent
+from .models import User, Profile, UserSettings, UserPrivacy, Wallet, LedgerTransaction, LedgerEntry, WorkState, UsageEvent, Pet
 
 PET_INCOME_BY_RARITY = {"ordinary": 150, "uncommon": 300, "rare": 600, "epic": 1200, "legendary": 2400}
+PET_RARITY_LABELS = {
+    "ordinary": "Обычная",
+    "uncommon": "Необычная",
+    "rare": "Редкая",
+    "epic": "Эпическая",
+    "legendary": "Легендарная",
+}
+
+
+def pet_income_for_rarity(rarity: str) -> int:
+    """Return the canonical hourly income for a pet rarity."""
+    return PET_INCOME_BY_RARITY.get(rarity, 0)
+
+
+def normalize_pet_income(pet: Pet) -> int:
+    """Repair stale/zero stored income using the canonical rarity table."""
+    expected = pet_income_for_rarity(pet.rarity)
+    if expected and pet.income_per_hour != expected:
+        pet.income_per_hour = expected
+    return expected
 
 JOBS = {
     "artist": {"name": "🎨 Художник", "salary": 500, "cooldown": 2, "description": "Рисуй шедевры и продавай их жителям Lavender Dream."},
